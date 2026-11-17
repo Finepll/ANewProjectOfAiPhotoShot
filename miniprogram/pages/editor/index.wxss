@@ -1,5 +1,19 @@
 .editor {
-  padding-bottom: 20rpx;
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-cream);
+}
+
+.editor__scroll {
+  flex: 1;
+  min-height: 0;
+  height: 0;
+}
+
+.editor__inner {
+  padding: 24rpx 28rpx 28rpx;
 }
 
 .stage-wrap {
@@ -258,14 +272,12 @@
 
 /* ---------- 底部操作条 ---------- */
 .actions {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 16rpx;
   padding: 18rpx 28rpx calc(20rpx + env(safe-area-inset-bottom));
-  background: rgba(252, 247, 223, 0.96);
+  background: var(--c-cream);
   border-top: 2rpx solid var(--c-line);
+  box-shadow: 0 -8rpx 24rpx rgba(62, 54, 48, 0.06);
 }

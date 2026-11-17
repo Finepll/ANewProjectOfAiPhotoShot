@@ -1,6 +1,7 @@
 const app = getApp()
 const store = require('../../utils/store')
 const mock = require('../../utils/mock')
+const api = require('../../utils/request')
 
 Page({
   data: {
@@ -29,6 +30,44 @@ Page({
 
   refresh() {
     app.refreshGlobal()
+    this.applyLocal()
+    this.syncFromServer()
+  },
+
+  /** 已登录时拉取服务端额度 / 隐私开关 / 协议状态，再回填页面（F-ACC-01 ~ F-ACC-04） */
+  syncFromServer() {
+    if (!store.getToken()) return
+    api
+      .fetchMe()
+      .then((data) => {
+        store.applyProfile(data)
+        app.refreshGlobal()
+        this.applyLocal()
+      })
+      .catch((err) => {
+        if (err && (err.code === 20001 || err.code === 20002)) {
+          store.clearAccount()
+          app.refreshGlobal()
+          this.applyLocal()
+        }
+      })
+  },
+
+  /** 隐私开关上行：只同步开关值，不传图片、蒙版与人脸特征 */
+  pushPrivacy(patch) {
+    if (!store.getToken()) return
+    api
+      .updatePrivacy(patch)
+      .then((data) => {
+        store.applyProfile(data)
+        app.refreshGlobal()
+      })
+      .catch((err) => {
+        wx.showToast({ title: (err && err.message) || '隐私设置同步失败', icon: 'none' })
+      })
+  },
+
+  applyLocal() {
     const privacy = app.globalData.privacy || {}
     const days = this.data.cleanDays
     const index = Math.max(0, days.indexOf(privacy.autoCleanDays || 7))
@@ -62,7 +101,8 @@ Page({
       content: '退出后本机保存的额度与会员状态仍会保留，重新登录即可恢复。',
       success: (res) => {
         if (!res.confirm) return
-        store.setUser(null)
+        if (store.getToken()) api.logout().catch(() => {})
+        store.clearAccount()
         this.refresh()
         wx.showToast({ title: '已退出', icon: 'none' })
       }
@@ -75,6 +115,7 @@ Page({
     store.setPrivacy(privacy)
     app.refreshGlobal()
     this.setData({ privacy })
+    this.pushPrivacy({ localMode: e.detail.value ? 1 : 0 })
     wx.showToast({
       title: e.detail.value ? '已开启本地隐私模式' : '已关闭，注意上行风险',
       icon: 'none'
@@ -90,6 +131,7 @@ Page({
     store.setPrivacy(privacy)
     app.refreshGlobal()
     this.setData({ privacy })
+    this.pushPrivacy({ cloudAllowed: e.detail.value ? 1 : 0 })
     if (e.detail.value) {
       wx.showModal({
         title: '云增强授权说明',
@@ -113,6 +155,7 @@ Page({
           const privacy = Object.assign({}, this.data.privacy, { faceFeatureSaved: true })
           store.setPrivacy(privacy)
           this.setData({ privacy })
+          this.pushPrivacy({ faceFeatureSaved: 1 })
         }
       })
       return
@@ -120,6 +163,7 @@ Page({
     const privacy = Object.assign({}, this.data.privacy, { faceFeatureSaved: false })
     store.setPrivacy(privacy)
     this.setData({ privacy })
+    this.pushPrivacy({ faceFeatureSaved: 0 })
     wx.showToast({ title: '已清除本机人脸特征', icon: 'none' })
   },
 
@@ -129,6 +173,7 @@ Page({
     const privacy = Object.assign({}, this.data.privacy, { autoCleanDays: days })
     store.setPrivacy(privacy)
     this.setData({ privacy, cleanIndex: index })
+    this.pushPrivacy({ autoCleanDays: days })
     wx.showToast({ title: `临时文件 ${days} 天后清理`, icon: 'none' })
   },
 
@@ -144,10 +189,16 @@ Page({
         const privacy = Object.assign({}, this.data.privacy, { faceFeatureSaved: false, upCount: 0 })
         store.setPrivacy(privacy)
         app.refreshGlobal()
+        this.updatePrivacyAfterClean()
         this.refresh()
         wx.showToast({ title: '已清理，无残留', icon: 'success' })
       }
     })
+  },
+
+  /** 一键清理后同步服务端开关（只同步开关，不上传任何图片） */
+  updatePrivacyAfterClean() {
+    this.pushPrivacy({ faceFeatureSaved: 0 })
   },
 
   openDrafts() {

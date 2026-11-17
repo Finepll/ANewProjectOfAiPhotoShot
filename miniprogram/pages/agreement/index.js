@@ -1,5 +1,9 @@
 const app = getApp()
 const store = require('../../utils/store')
+const api = require('../../utils/request')
+
+/** 页面类型 → 服务端协议编号 */
+const CODE_MAP = { portrait: 'PORTRAIT', privacy: 'PRIVACY', service: 'SERVICE' }
 
 const DOCS = {
   portrait: {
@@ -134,11 +138,16 @@ Page({
 
   refresh() {
     const agreements = store.getAgreements()
-    const signed = !!agreements[this.data.type]
+    const code = CODE_MAP[this.data.type]
+    // 已登录时优先展示服务端存证（含签署指纹），未登录时回落到本机记录
+    const consents = store.getConsents() || []
+    const remote = consents.filter((item) => item.code === code)[0]
+    const signed = remote ? !!remote.effective : !!agreements[this.data.type]
     this.setData({
       signed,
-      signedAt: signed ? agreements.signedAt : '',
-      signHash: signed ? 'LOCAL-' + String(agreements.signedAt).replace(/[^\d]/g, '').slice(0, 14) : ''
+      signedAt: remote && remote.effective ? remote.signedAt : signed ? agreements.signedAt : '',
+      signHash: remote && remote.effective ? remote.signHash : signed ? 'LOCAL-' + String(agreements.signedAt).replace(/[^\d]/g, '').slice(0, 14) : '',
+      serverSide: !!remote
     })
   },
 
@@ -148,10 +157,25 @@ Page({
   },
 
   agree() {
-    store.signAgreement(this.data.type)
+    const type = this.data.type
+    store.signAgreement(type)
     app.refreshGlobal()
     this.refresh()
-    wx.showToast({ title: '已签署并本机存证', icon: 'success' })
+    if (!store.getToken()) {
+      wx.showToast({ title: '已本机留存凭证，登录后将同步服务端存证', icon: 'none' })
+      return
+    }
+    api.signAgreement(CODE_MAP[type], DOCS[type].version, '')
+      .then(() => api.fetchMe())
+      .then((data) => {
+        store.applyProfile(data)
+        app.refreshGlobal()
+        this.refresh()
+        wx.showToast({ title: '已签署并写入服务端存证', icon: 'success' })
+      })
+      .catch((err) => {
+        wx.showToast({ title: (err && err.message) || '存证失败，已本机留存', icon: 'none' })
+      })
   },
 
   revoke() {
@@ -161,10 +185,20 @@ Page({
       confirmText: '撤回',
       success: (res) => {
         if (!res.confirm) return
-        const agreements = Object.assign({}, store.getAgreements(), { [this.data.type]: false, signedAt: '' })
+        const type = this.data.type
+        const agreements = Object.assign({}, store.getAgreements(), { [type]: false, signedAt: '' })
         store.setAgreements(agreements)
         app.refreshGlobal()
         this.refresh()
+        if (store.getToken()) {
+          api.revokeAgreement(CODE_MAP[type], DOCS[type].version, '用户在小程序内主动撤回')
+            .then((data) => {
+              store.applyProfile(data)
+              app.refreshGlobal()
+              this.refresh()
+            })
+            .catch(() => {})
+        }
         wx.showToast({ title: '已撤回授权', icon: 'none' })
       }
     })

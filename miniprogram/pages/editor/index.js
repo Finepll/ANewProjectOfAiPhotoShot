@@ -16,6 +16,7 @@ Page({
     visibleStickers: mock.STICKERS,
     selectedSticker: '',
     dragTarget: 'person',
+    dragging: false,
     // 人像层参数（F-STU-03）
     zoom: 1,
     offsetX: 0,
@@ -68,6 +69,10 @@ Page({
 
   onReady() {
     this.initCanvas()
+  },
+
+  onHide() {
+    if (this.data.dragging) this.setData({ dragging: false })
   },
 
   onUnload() {
@@ -140,9 +145,10 @@ Page({
       render.drawBackground(ctx, cw, ch, this.data.template.bg)
       if (this.data.blur > 0) render.drawBackgroundBlur(ctx, cw, ch, this.data.template.bg, this.data.blur)
     }
-    if (visible.sticker && this.data.dragTarget === 'sticker') {
+    if (visible.sticker) {
       render.drawStickers(ctx, cw, ch, this.data.stickers)
     }
+    // 人像固定最后绘制：拖动时始终压在贴纸之上
     if (visible.person && this.image) {
       render.drawPerson(ctx, this.canvas, this.image, cw, ch, {
         zoom: this.data.zoom,
@@ -151,9 +157,6 @@ Page({
         feather: this.data.feather,
         filter: this.data.activeTheme.filter
       })
-    }
-    if (visible.sticker && this.data.dragTarget !== 'sticker') {
-      render.drawStickers(ctx, cw, ch, this.data.stickers)
     }
     if (visible.theme) {
       render.applyTheme(ctx, this.canvas, cw, ch, this.data.activeTheme)
@@ -173,8 +176,12 @@ Page({
     }
   },
 
+  noop() {},
+
   /* ---------------- 拖动（人像层 / 贴纸） ---------------- */
   onTouchStart(e) {
+    // 拖动期间锁住外层滚动，避免画面跟着上下移动
+    this.setData({ dragging: true })
     const touch = e.touches[0]
     this.dragFrom = { x: touch.x, y: touch.y, offsetX: this.data.offsetX, offsetY: this.data.offsetY }
     if (this.data.dragTarget === 'sticker' && this.data.selectedSticker) {
@@ -207,6 +214,10 @@ Page({
       },
       () => this.paint()
     )
+  },
+
+  onTouchEnd() {
+    this.setData({ dragging: false })
   },
 
   /* ---------------- 参数调节 ---------------- */

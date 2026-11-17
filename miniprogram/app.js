@@ -44,7 +44,8 @@ App({
   /** 需要登录态的页面在 onShow 里调用，未登录返回 false */
   ensureLogin(silent) {
     this.refreshGlobal()
-    const logged = !!(this.globalData.user && this.globalData.user.phone)
+    // 登录态以令牌为准：手机号明文不落本机，只保留掩码用于展示
+    const logged = !!store.getToken() && !!this.globalData.user
     if (!logged && !silent) {
       wx.navigateTo({ url: '/pages/login/index' })
     }

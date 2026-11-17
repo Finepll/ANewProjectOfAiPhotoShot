@@ -7,7 +7,7 @@ export default defineConfig({
     proxy: {
       // 所有 /api 请求转发到后端springboot
       '/api': {
-        target: 'http://127.0.0.1:8081',
+        target: 'http://127.0.0.1:3000',
         changeOrigin: true,
       }
     }
