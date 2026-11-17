@@ -4,6 +4,8 @@
  */
 const KEYS = {
   user: 'ap_user',
+  token: 'ap_token',
+  consents: 'ap_consents',
   agreements: 'ap_agreements',
   privacy: 'ap_privacy',
   member: 'ap_member',
@@ -61,6 +63,84 @@ module.exports = {
   getUser: () => read(KEYS.user, null),
   setUser: (user) => write(KEYS.user, user),
 
+  /* ---------------- 登录态令牌（唯一允许持久化的账号信息） ---------------- */
+  getToken: () => read(KEYS.token, ''),
+  setToken: (token) => write(KEYS.token, token),
+
+  /** 退出登录：清除令牌与账号展示信息，额度/协议凭证按合规要求不留残留 */
+  clearAccount() {
+    write(KEYS.token, '')
+    write(KEYS.user, null)
+  },
+
+  /**
+   * 用登录响应刷新本机信息（F-ACC-01）。
+   * 手机号明文不落本机：只保留掩码用于展示，令牌单独存放。
+   */
+  applyLogin(data) {
+    const info = (data && data.user) || {}
+    const user = {
+      id: info.id,
+      phoneMask: info.phoneMasked || '',
+      nickname: info.nickname || '影友',
+      avatarText: (info.nickname || '影').slice(0, 1),
+      registerAt: info.registerAt || '',
+      lastLoginAt: info.lastLoginAt || '',
+      loginCount: info.loginCount || 0
+    }
+    write(KEYS.user, user)
+    if (data && data.token) write(KEYS.token, data.token)
+    if (data && data.quota && typeof data.quota.balance === 'number') write(KEYS.quota, data.quota.balance)
+    if (data && data.signedAgreements) {
+      const current = read(KEYS.agreements, {})
+      const map = { PORTRAIT: 'portrait', PRIVACY: 'privacy', SERVICE: 'service' }
+      Object.keys(map).forEach((code) => {
+        current[map[code]] = data.signedAgreements.indexOf(code) > -1
+      })
+      write(KEYS.agreements, current)
+    }
+    return user
+  },
+
+  /** 用「我的」接口响应刷新本机信息（额度、隐私开关、协议状态） */
+  applyProfile(data) {
+    if (!data) return null
+    const user = {
+      id: data.id,
+      phoneMask: data.phoneMasked || '',
+      nickname: data.nickname || '影友',
+      avatarText: (data.nickname || '影').slice(0, 1),
+      registerAt: data.registerAt || '',
+      lastLoginAt: data.lastLoginAt || '',
+      loginCount: data.loginCount || 0
+    }
+    write(KEYS.user, user)
+    if (typeof data.quotaBalance === 'number') write(KEYS.quota, data.quotaBalance)
+    if (data.privacy) {
+      write(KEYS.privacy, {
+        localMode: data.privacy.localMode === 1,
+        cloudAllowed: data.privacy.cloudAllowed === 1,
+        faceFeatureSaved: data.privacy.faceFeatureSaved === 1,
+        autoCleanDays: data.privacy.autoCleanDays,
+        upCount: data.privacy.upCount || 0,
+        updatedAt: data.privacy.updatedAt || ''
+      })
+    }
+    if (data.consents && data.consents.length) {
+      const current = read(KEYS.agreements, {})
+      const map = { PORTRAIT: 'portrait', PRIVACY: 'privacy', SERVICE: 'service' }
+      let latest = ''
+      data.consents.forEach((item) => {
+        current[map[item.code]] = !!item.effective
+        if (item.effective && item.signedAt && String(item.signedAt) > latest) latest = String(item.signedAt)
+      })
+      current.signedAt = latest
+      write(KEYS.agreements, current)
+      write(KEYS.consents, data.consents)
+    }
+    return user
+  },
+
   getAgreements: () => read(KEYS.agreements, { portrait: false, privacy: false, service: false, signedAt: '' }),
   signAgreement(type) {
     const current = read(KEYS.agreements, {})
@@ -69,6 +149,10 @@ module.exports = {
     write(KEYS.agreements, current)
     return current
   },
+
+  /** 服务端协议存证快照（只含协议编号、版本、签署时间与指纹） */
+  getConsents: () => read(KEYS.consents, []),
+  setConsents: (list) => write(KEYS.consents, list),
 
   /* ---------------- 隐私 ---------------- */
   getPrivacy: () => read(KEYS.privacy, { localMode: true, cloudAllowed: false, faceFeatureSaved: false, autoCleanDays: 7, upCount: 0 }),

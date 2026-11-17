@@ -12,7 +12,7 @@ npm run build        # 产物输出到 dist/
 npm run preview      # 预览构建产物
 ```
 
-`vite.config.js` 中 `/api` 已代理到 `http://127.0.0.1:8081`（SpringBoot），接后端时直接调用 `/api/...` 即可。
+`vite.config.js` 中 `/api` 已代理到 `http://127.0.0.1:3000`（SpringBoot），接后端时直接调用 `/api/...` 即可。
 
 ## 演示账号
 

@@ -27,6 +27,17 @@ const trend = ref({ ...trend14 })
    规格那条必须把 store 传进去：buildTodoList 默认读的是 mock 里的静态常量，
    而规格页编辑的是 store 里那份，不传就永远显示旧的生效日期。 */
 const todoList = computed(() => buildTodoList(plansStore.list))
+
+/* 顶部「今日」标签跟随本机时间，跨天自动更新 */
+const now = ref(new Date())
+let clockTimer = null
+const todayTag = computed(() => {
+  const d = now.value
+  const p = (n) => String(n).padStart(2, '0')
+  const week = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()]
+  return `今日 ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} 周${week}`
+})
+
 const loading = ref(false)
 const chartKey = ref(0)
 
@@ -68,6 +79,10 @@ function refresh() {
 }
 
 onMounted(() => {
+  clockTimer = setInterval(() => {
+    now.value = new Date()
+  }, 60000)
+
   // 首屏做一次轻微的入场刷新，让图表有动态感
   later(() => {
     loading.value = true
@@ -78,6 +93,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   timers.forEach((id) => clearTimeout(id))
   timers.length = 0
+  if (clockTimer) clearInterval(clockTimer)
+  clockTimer = null
 })
 
 const trendOption = computed(() => ({
@@ -197,7 +214,7 @@ function goTodo(item) {
       title="运营看板"
       feature="F-ADM-04"
       desc="今日生成量、云任务占比、成功率、会员收入与待办事项集中呈现；数据为演示 Mock，用于验证后台信息架构。"
-      :tags="['今日 2026-10-10']"
+      :tags="[todayTag]"
     >
       <template #actions>
         <el-button :loading="loading" @click="refresh">

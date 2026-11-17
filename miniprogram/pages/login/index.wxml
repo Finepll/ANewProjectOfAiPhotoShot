@@ -40,7 +40,7 @@
     <view class="tiny" style="margin-top: 14rpx">
       未注册的邮箱将自动注册；邮箱只用于账号标识与额度归属，不与人脸特征关联。
     </view>
-    <view class="tiny">演示环境：验证码固定 888888。</view>
+    <view class="tiny">验证码由服务端下发（5 分钟有效，60 秒内不重复发送）；开发模式会直接回填。</view>
 
     <view class="agree" bindtap="toggleAgree">
       <view class="checkbox {{agreed ? 'checkbox--on' : ''}}">{{agreed ? '✓' : ''}}</view>
@@ -55,7 +55,7 @@
     <view class="btn btn--primary btn--block" style="margin-top: 24rpx" bindtap="login">
       {{logging ? '登录中…' : '登录 / 注册'}}
     </view>
-    <view class="btn btn--ghost btn--block" style="margin-top: 14rpx" bindtap="signOnly">仅签署协议（稍后登录）</view>
+    <view class="btn btn--ghost btn--block" style="margin-top: 14rpx" bindtap="openFullDoc" data-type="portrait">先看《肖像权授权承诺》全文</view>
   </view>
 
   <view class="card">

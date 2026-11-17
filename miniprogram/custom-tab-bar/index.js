@@ -1,6 +1,7 @@
 Component({
   data: {
     selected: 0,
+    hidden: false,
     list: [
       { pagePath: '/pages/index/index', text: '影棚', icon: 'studio', index: 0 },
       { pagePath: '/pages/templates/index', text: '模板', icon: 'tpl', index: 1 },
@@ -20,6 +21,11 @@ Component({
     /** 页面 onShow 时同步选中态 */
     setSelected(index) {
       this.setData({ selected: Number(index) })
+    },
+
+    /** 弹层打开时隐藏，避免盖住页面底部按钮 */
+    setHidden(hidden) {
+      this.setData({ hidden: !!hidden })
     }
   }
 })

@@ -1,150 +1,189 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import ChartBox from '../components/ChartBox.vue'
-import { confirmHighRisk, skippedHint } from '../utils/confirm'
-import { admins, permissionTree, roleOptions, roleStats } from '../mock'
-import { usePolicyStore } from '../stores/policy'
-import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, barGradient } from '../utils/chartTheme'
+import { useAuthStore } from '../stores/auth'
+import { createAdmin, listAdminRoles, listAdmins, resetAdminPassword, updateAdminStatus } from '../api/admin'
+import { C_SUB, tooltip, gridBase, catAxis, valAxis, barGradient } from '../utils/chartTheme'
 
-const list = ref(admins.map((item) => ({ ...item })))
+/**
+ * 管理员与权限（F-ADM-03）。
+ * 分配制：后台不提供自助注册，账号由超管在此页分配；密码由后端 BCrypt 存储，首次登录强制修改。
+ */
+
+const auth = useAuthStore()
+const list = ref([])
+const roleOptions = ref([])
+const loading = ref(false)
 const keyword = ref('')
 const roleFilter = ref('全部')
 
+const ROLE_LABEL = { SUPER_ADMIN: '超级管理员', OPS: '运营专员', AUDITOR: '审计员' }
+const isSuper = computed(() => auth.isSuper)
+
+/** 服务端登录策略（读 application.yml 的 app.admin.login.*，不在前端改） */
+const policy = reactive({ failLimit: 5, lockMinutes: 30, mustChange: true, audit: true })
+
+function roleName(code) {
+  return ROLE_LABEL[code] || code
+}
+
+function roleTone(role) {
+  if (role === 'SUPER_ADMIN') return 'soft-tag--accent'
+  if (role === 'OPS') return 'soft-tag--primary'
+  return 'soft-tag--mute'
+}
+
+function fmt(value) {
+  return value ? String(value).replace('T', ' ') : '—'
+}
+
 const filtered = computed(() =>
   list.value.filter((item) => {
-    const matchKeyword =
-      !keyword.value || item.account.includes(keyword.value) || item.name.includes(keyword.value)
-    const matchRole = roleFilter.value === '全部' || item.role === roleFilter.value
+    const kw = keyword.value.trim()
+    const matchKeyword = !kw || item.username.includes(kw) || (item.realName || '').includes(kw)
+    const matchRole = roleFilter.value === '全部' || (item.roles || []).includes(roleFilter.value)
     return matchKeyword && matchRole
   })
 )
 
-/* 策略存在 store 里，别的页面（操作审计、模板与素材）读的是同一份值 */
-const policy = usePolicyStore()
-
-/* 保留期给固定档位，不给自由文本：这几个值会被下游页面当数字用 */
-const retentionOptions = [30, 90, 180, 365]
-
-/* ---------------- 权限编辑 ---------------- */
-const permDialog = reactive({ visible: false, row: null, checked: [] })
-
-const treeRef = ref(null)
-
-/** 叶子权限集合：父节点 id（content / user / …）不能作为勾选结果回灌 */
-const leafKeys = new Set(permissionTree.flatMap((group) => (group.children || []).map((leaf) => leaf.id)))
-
-const defaultCheckedByRole = {
-  超级管理员: [
-    'content:view', 'content:edit', 'content:online',
-    'user:view', 'user:quota', 'user:ban',
-    'pay:plan', 'pay:order', 'pay:refund',
-    'system:admin', 'system:audit'
-  ],
-  运营专员: ['content:view', 'content:edit', 'content:online', 'user:view', 'pay:plan'],
-  客服: ['user:view', 'user:quota', 'pay:order', 'pay:refund'],
-  财务: ['pay:order', 'pay:refund'],
-  内容审核: ['content:view', 'content:online', 'system:audit']
+async function load() {
+  loading.value = true
+  try {
+    const [admins, roles] = await Promise.all([listAdmins(), listAdminRoles()])
+    list.value = admins || []
+    roleOptions.value = roles || []
+  } catch (err) {
+    ElMessage.error(err.message || '加载管理员列表失败')
+  } finally {
+    loading.value = false
+  }
 }
 
-function openPerm(row) {
-  permDialog.row = row
-  /* 优先用这名管理员自己存过的权限集，没有才回落到角色的默认集。
-     此前只读角色默认值，于是「保存权限」除了弹提示什么也没写：
-     重新打开又变回默认勾选，弹窗顶部那句「权限变更会立即生效」是句空话。 */
-  permDialog.checked = [...(row.permissions || defaultCheckedByRole[row.role] || ['content:view'])]
-  permDialog.visible = true
+onMounted(load)
+
+/* ---------------- 分配新账号 ---------------- */
+const createDialog = reactive({ visible: false, loading: false })
+
+const createForm = reactive({
+  username: '',
+  realName: '',
+  phoneMasked: '',
+  emailMasked: '',
+  roleCode: 'OPS',
+  password: ''
+})
+
+function openCreate() {
+  Object.assign(createForm, {
+    username: '',
+    realName: '',
+    phoneMasked: '',
+    emailMasked: '',
+    roleCode: 'OPS',
+    password: ''
+  })
+  createDialog.visible = true
 }
 
-/* el-tree 的 default-checked-keys 只在树实例初始化时生效，第二次打开对话框不会重算，
-   会出现「换了管理员、勾选还是上一个人的」。改在对话框挂载后显式灌入。 */
-function syncCheckedKeys() {
-  treeRef.value?.setCheckedKeys(permDialog.checked)
-}
-
-/* 只保留叶子节点：halfCheckedKeys 里的父节点若回灌给 setCheckedKeys，
-   会被当成「整个父节点全选」，下次打开就多授予了原本没勾的子权限。 */
-function onTreeCheck(node, state) {
-  permDialog.checked = state.checkedKeys.filter((key) => leafKeys.has(key))
-}
-
-function submitPerm() {
-  const count = permDialog.checked.filter((key) => leafKeys.has(key)).length
-  if (!count) {
-    ElMessage.warning('至少保留一项权限，避免管理员无法登录后台')
+async function submitCreate() {
+  if (!createForm.username || !createForm.password) {
+    ElMessage.warning('请填写账号与初始密码')
     return
   }
-  /* 落到这名管理员身上，重开弹窗才能看到自己刚保存的勾选 */
-  permDialog.row.permissions = [...permDialog.checked]
-  ElMessage.success(`已更新「${permDialog.row.name}」的权限（${count} 项），变更写入操作审计`)
-  permDialog.visible = false
+  createDialog.loading = true
+  try {
+    await createAdmin({ ...createForm })
+    ElMessage.success('账号已分配，请通过内部渠道把初始密码交给本人（首次登录需改密）')
+    createDialog.visible = false
+    load()
+  } catch (err) {
+    ElMessage.error(err.message || '分配账号失败')
+  } finally {
+    createDialog.loading = false
+  }
 }
 
-function toggleRole(row, role) {
-  row.role = role
-  ElMessage.success(`「${row.name}」的角色已调整为 ${role}`)
+/* ---------------- 重置密码 ---------------- */
+const resetDialog = reactive({ visible: false, loading: false, row: null, newPassword: '', reason: '' })
+
+function openReset(row) {
+  resetDialog.row = row
+  resetDialog.newPassword = ''
+  resetDialog.reason = ''
+  resetDialog.visible = true
 }
 
-async function resetPwd(row) {
-  /* 临时密码的有效期直接念策略里的值：原先那个「密码有效期」输入框
-     改完只在保存提示里露个脸，没有任何地方照着它办事。 */
-  const { ok, skipped } = await confirmHighRisk(
-    `将为「${row.name}（${row.account}）」生成一次性临时密码并强制下次登录修改，`
-      + `临时密码沿用策略里的 ${policy.passwordDays} 天有效期。确认重置？`,
-    '重置密码',
-    { type: 'warning', confirmButtonText: '确认重置', cancelButtonText: '取消' }
-  )
-  if (!ok) return
-  ElMessage.success(`临时密码已生成（${policy.passwordDays} 天内有效），请通过内部渠道转交管理员本人${skippedHint(skipped)}`)
+async function submitReset() {
+  if (!resetDialog.newPassword) {
+    ElMessage.warning('请输入新的初始密码')
+    return
+  }
+  resetDialog.loading = true
+  try {
+    await resetAdminPassword(resetDialog.row.id, {
+      newPassword: resetDialog.newPassword,
+      reason: resetDialog.reason
+    })
+    ElMessage.success('密码已重置，对方下次登录必须修改')
+    resetDialog.visible = false
+    load()
+  } catch (err) {
+    ElMessage.error(err.message || '重置密码失败')
+  } finally {
+    resetDialog.loading = false
+  }
 }
 
+/* ---------------- 启用 / 停用 ---------------- */
 async function toggleActive(row) {
-  const disable = row.status
-  const { ok, skipped } = await confirmHighRisk(
-    disable
-      ? `停用后「${row.account}」将立即失去后台访问权限，正在进行中的操作会中断。确认停用？`
-      : `确认启用「${row.account}」？启用后按原角色恢复权限。`,
-    disable ? '停用管理员' : '启用管理员',
-    { type: 'warning', confirmButtonText: disable ? '确认停用' : '确认启用', cancelButtonText: '取消' }
-  )
-  if (!ok) return
-  row.status = !disable
-  ElMessage.success(`${disable ? '账号已停用' : '账号已启用'}${skippedHint(skipped)}`)
+  const disable = row.status === 1
+  try {
+    await ElMessageBox.confirm(
+      disable
+        ? `停用后「${row.username}」将无法再登录后台，确认停用？`
+        : `确认启用「${row.username}」？启用后按原角色恢复权限。`,
+      disable ? '停用管理员' : '启用管理员',
+      { type: 'warning', confirmButtonText: disable ? '确认停用' : '确认启用', cancelButtonText: '取消' }
+    )
+  } catch (e) {
+    return
+  }
+  try {
+    await updateAdminStatus(row.id, { status: disable ? 0 : 1, reason: disable ? '后台停用' : '后台启用' })
+    ElMessage.success(disable ? '账号已停用' : '账号已启用')
+    load()
+  } catch (err) {
+    ElMessage.error(err.message || '操作失败')
+  }
 }
 
-function savePolicy() {
-  policy.save()
-  /* 提示里把五项都说全：原先只回显失败阈值和锁定时长，
-     另外三项（密码有效期、日志保留、强制二次确认）看着像没被保存，
-     实际上也确实没有消费方——现在它们会被审计页和模板页读走。 */
-  ElMessage.success(
-    `登录策略已保存：连续失败 ${policy.maxFail} 次锁定 ${policy.lockMinutes} 分钟，`
-    + `密码 ${policy.passwordDays} 天有效，日志保留 ${policy.retentionText}`
-    + `${policy.forceConfirm ? '，高危操作需二次确认' : ''}`
-  )
-}
-
-const roleChartOption = computed(() => ({
-  tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },
-  grid: { ...gridBase, top: 16, right: 40 },
-  xAxis: { ...valAxis, splitLine: { show: false }, axisLabel: { show: false } },
-  yAxis: {
-    ...catAxis,
-    inverse: true,
-    data: roleStats.roles,
-    axisLabel: { color: C_SUB, fontSize: 11 }
-  },
-  series: [
-    {
-      type: 'bar',
-      barWidth: 13,
-      itemStyle: { borderRadius: [0, 8, 8, 0], color: barGradient('#99B6B4') },
-      label: { show: true, position: 'right', color: C_SUB, fontSize: 11, formatter: '{c} 次' },
-      data: roleStats.counts
-    }
-  ]
-}))
+/* ---------------- 图表 ---------------- */
+const roleChartOption = computed(() => {
+  const codes = ['SUPER_ADMIN', 'OPS', 'AUDITOR']
+  const counts = codes.map((code) => list.value.filter((item) => (item.roles || []).includes(code)).length)
+  return {
+    tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },
+    grid: { ...gridBase, top: 16, right: 40 },
+    xAxis: { ...valAxis, splitLine: { show: false }, axisLabel: { show: false } },
+    yAxis: {
+      ...catAxis,
+      inverse: true,
+      data: codes.map(roleName),
+      axisLabel: { color: C_SUB, fontSize: 11 }
+    },
+    series: [
+      {
+        type: 'bar',
+        barWidth: 13,
+        itemStyle: { borderRadius: [0, 8, 8, 0], color: barGradient('#99B6B4') },
+        label: { show: true, position: 'right', color: C_SUB, fontSize: 11, formatter: '{c} 人' },
+        data: counts
+      }
+    ]
+  }
+})
 </script>
 
 <template>
@@ -152,22 +191,31 @@ const roleChartOption = computed(() => ({
     <PageHeader
       title="管理员与权限管理"
       feature="F-ADM-03"
-      desc="后台账号由开发人员分配，支持角色调整、权限项勾选、密码重置、登录失败锁定与停用启用；所有变更写入操作审计。"
-      :tags="['RBAC 权限', '密码重置', '失败锁定']"
+      desc="后台账号为分配制：系统不提供自助注册，由超级管理员在此分配账号与角色；密码以 BCrypt 存储，首次登录强制修改，连续失败 5 次锁定 30 分钟。"
+      :tags="['分配制账号', 'BCrypt 存储', '失败锁定']"
     >
       <template #actions>
-        <el-button @click="ElMessage.info('演示 Demo：新增管理员需由开发人员在服务端创建账号')">
+        <el-button type="primary" :disabled="!isSuper" @click="openCreate">
           <el-icon><Plus /></el-icon>
-          <span style="margin-left: 6px">新增管理员</span>
+          <span style="margin-left: 6px">分配新账号</span>
         </el-button>
       </template>
     </PageHeader>
 
+    <el-alert
+      v-if="!isSuper"
+      type="info"
+      show-icon
+      :closable="false"
+      title="当前账号不是超级管理员：可以查看列表，但不能分配账号、停用账号或重置他人密码"
+      style="margin-bottom: 16px"
+    />
+
     <div class="grid-2">
       <div class="ap-card">
         <div class="ap-card__head">
-          <div class="ap-card__title">各角色操作次数</div>
-          <span class="ap-muted">近 7 天，用于观察权限集中度</span>
+          <div class="ap-card__title">角色人数分布</div>
+          <span class="ap-muted">共 {{ list.length }} 个后台账号</span>
         </div>
         <div class="ap-card__body">
           <ChartBox :option="roleChartOption" :height="272" />
@@ -177,34 +225,21 @@ const roleChartOption = computed(() => ({
       <div class="ap-card">
         <div class="ap-card__head">
           <div class="ap-card__title">登录与安全策略</div>
-          <span class="soft-tag soft-tag--warm">仅超级管理员可改</span>
+          <span class="soft-tag soft-tag--warm">服务端配置</span>
         </div>
         <div class="ap-card__body policy">
-          <div class="policy__row">
-            <span>连续失败锁定阈值</span>
-            <el-input-number v-model="policy.maxFail" :min="3" :max="10" size="small" />
-          </div>
-          <div class="policy__row">
-            <span>锁定时长（分钟）</span>
-            <el-input-number v-model="policy.lockMinutes" :min="5" :max="120" :step="5" size="small" />
-          </div>
-          <div class="policy__row">
-            <span>密码有效期（天）</span>
-            <el-input-number v-model="policy.passwordDays" :min="30" :max="365" :step="30" size="small" />
-          </div>
-          <div class="policy__row">
-            <span>审计日志保留</span>
-            <el-select v-model="policy.auditRetentionDays" size="small" style="width: 120px">
-              <el-option v-for="day in retentionOptions" :key="day" :label="`${day} 天`" :value="day" />
-            </el-select>
-          </div>
-          <div class="policy__row">
-            <span>强制二次确认（高危操作）</span>
-            <el-switch v-model="policy.forceConfirm" size="small" />
-          </div>
-          <el-button type="primary" size="small" style="margin-top: 6px" @click="savePolicy">
-            保存策略
-          </el-button>
+          <div class="policy__row"><span>连续失败锁定阈值</span><b>{{ policy.failLimit }} 次</b></div>
+          <div class="policy__row"><span>锁定时长</span><b>{{ policy.lockMinutes }} 分钟</b></div>
+          <div class="policy__row"><span>密码存储方式</span><b>BCrypt（加盐哈希）</b></div>
+          <div class="policy__row"><span>首次登录强制改密</span><b>{{ policy.mustChange ? '开启' : '关闭' }}</b></div>
+          <div class="policy__row"><span>登录 / 操作留痕</span><b>{{ policy.audit ? '全量写入审计' : '关闭' }}</b></div>
+          <el-alert
+            type="info"
+            :closable="false"
+            show-icon
+            title="策略在服务端 application.yml（app.admin.login.*）调整，前端只做展示，避免被绕过"
+            style="margin-top: 6px"
+          />
         </div>
       </div>
     </div>
@@ -216,71 +251,80 @@ const roleChartOption = computed(() => ({
           <el-input v-model="keyword" placeholder="搜索账号 / 姓名" clearable style="width: 210px">
             <template #prefix><el-icon><Search /></el-icon></template>
           </el-input>
-          <el-select v-model="roleFilter" style="width: 150px">
-            <el-option label="全部" value="全部" />
-            <el-option v-for="item in roleOptions" :key="item" :label="item" :value="item" />
+          <el-select v-model="roleFilter" style="width: 160px">
+            <el-option label="全部角色" value="全部" />
+            <el-option v-for="item in roleOptions" :key="item[0]" :label="item[1]" :value="item[0]" />
           </el-select>
+          <el-button :loading="loading" @click="load">
+            <el-icon><Refresh /></el-icon>
+            <span style="margin-left: 6px">刷新</span>
+          </el-button>
         </div>
       </div>
       <div class="ap-card__body">
-        <el-table :data="filtered" stripe>
-          <el-table-column prop="id" label="编号" width="100" />
-          <el-table-column prop="account" label="账号" width="130">
-            <template #default="{ row }"><span class="mono">{{ row.account }}</span></template>
+        <el-table :data="filtered" stripe v-loading="loading">
+          <el-table-column prop="id" label="编号" width="80" />
+          <el-table-column prop="username" label="账号" width="140">
+            <template #default="{ row }"><span class="mono">{{ row.username }}</span></template>
           </el-table-column>
-          <el-table-column prop="name" label="姓名" width="110" />
-          <el-table-column label="角色" width="170">
+          <el-table-column prop="realName" label="姓名" width="120" />
+          <el-table-column label="角色" width="140">
             <template #default="{ row }">
-              <el-select
-                :model-value="row.role"
-                size="small"
-                style="width: 140px"
-                @change="(value) => toggleRole(row, value)"
-              >
-                <el-option v-for="item in roleOptions" :key="item" :label="item" :value="item" />
-              </el-select>
-            </template>
-          </el-table-column>
-          <el-table-column prop="dept" label="所属部门" width="130" />
-          <!-- 列名带「（脱敏）」不是啰嗦，是给人看的说明：报告 §三 规则(4) 要求
-               管理员手机号与邮箱一律脱敏展示，标注出来，运营看到 138****2093
-               才知道这是完整信息被遮蔽后的样子，而不是数据缺失或渲染坏了。
-               这里拿到的本来就是掩码值（见 mock 里 admins 的注释），
-               所以不存在「某处忘了脱敏」的口子。 -->
-          <el-table-column label="手机号（脱敏）" width="140">
-            <template #default="{ row }"><span class="mono">{{ row.phone }}</span></template>
-          </el-table-column>
-          <el-table-column label="邮箱（脱敏）" width="180">
-            <template #default="{ row }"><span class="mono">{{ row.email }}</span></template>
-          </el-table-column>
-          <el-table-column prop="lastLogin" label="最近登录" width="170" />
-          <!-- 标红阈值取右侧策略里的「连续失败锁定阈值」，原先写死 3：
-               把阈值调到 3 或 10 保存后，这一列的颜色都不跟着动。
-               表头把阈值写出来，红色才有明确含义。 -->
-          <el-table-column label="登录失败" width="150">
-            <template #header>
-              <span>登录失败<span class="ap-muted">（≥{{ policy.maxFail }} 次标红）</span></span>
-            </template>
-            <template #default="{ row }">
-              <span class="num" :class="{ 'fail-warn': row.failCount >= policy.maxFail }">{{ row.failCount }} 次</span>
-            </template>
-          </el-table-column>
-          <el-table-column prop="ip" label="最近 IP" width="130">
-            <template #default="{ row }"><span class="mono">{{ row.ip }}</span></template>
-          </el-table-column>
-          <el-table-column label="状态" width="100">
-            <template #default="{ row }">
-              <span class="soft-tag" :class="row.status ? 'soft-tag--success' : 'soft-tag--mute'">
-                {{ row.status ? '启用' : '已停用' }}
+              <span class="soft-tag" :class="roleTone((row.roles || [])[0])">
+                {{ roleName((row.roles || [])[0]) }}
               </span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="230" fixed="right">
+          <el-table-column label="权限点" width="110">
             <template #default="{ row }">
-              <el-button link type="primary" @click="openPerm(row)">权限</el-button>
-              <el-button link type="warning" @click="resetPwd(row)">重置密码</el-button>
-              <el-button link :type="row.status ? 'danger' : 'success'" @click="toggleActive(row)">
-                {{ row.status ? '停用' : '启用' }}
+              <span class="num">{{ (row.permissions || []).length }} 项</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="手机号（脱敏）" width="140">
+            <template #default="{ row }"><span class="mono">{{ row.phoneMasked || '—' }}</span></template>
+          </el-table-column>
+          <el-table-column label="邮箱（脱敏）" width="180">
+            <template #default="{ row }"><span class="mono">{{ row.emailMasked || '—' }}</span></template>
+          </el-table-column>
+          <el-table-column label="最近登录" width="180">
+            <template #default="{ row }">{{ fmt(row.lastLoginAt) }}</template>
+          </el-table-column>
+          <el-table-column label="登录失败" width="150">
+            <template #header>
+              <span>登录失败<span class="ap-muted">（≥{{ policy.failLimit }} 次标红）</span></span>
+            </template>
+            <template #default="{ row }">
+              <span class="num" :class="{ 'fail-warn': row.failCount >= policy.failLimit }">{{ row.failCount }} 次</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="最近 IP" width="140">
+            <template #default="{ row }"><span class="mono">{{ row.lastLoginIp || '—' }}</span></template>
+          </el-table-column>
+          <el-table-column label="状态" width="150">
+            <template #default="{ row }">
+              <span class="soft-tag" :class="row.status === 1 ? 'soft-tag--success' : 'soft-tag--mute'">
+                {{ row.status === 1 ? '启用' : '已停用' }}
+              </span>
+              <span v-if="row.locked" class="soft-tag soft-tag--accent" style="margin-left: 4px">锁定中</span>
+              <span
+                v-else-if="row.mustChangePassword === 1"
+                class="soft-tag soft-tag--warm"
+                style="margin-left: 4px"
+              >
+                待改密
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="200" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="warning" :disabled="!isSuper" @click="openReset(row)">重置密码</el-button>
+              <el-button
+                link
+                :type="row.status === 1 ? 'danger' : 'success'"
+                :disabled="!isSuper || row.id === auth.admin?.id"
+                @click="toggleActive(row)"
+              >
+                {{ row.status === 1 ? '停用' : '启用' }}
               </el-button>
             </template>
           </el-table-column>
@@ -291,33 +335,59 @@ const roleChartOption = computed(() => ({
       </div>
     </div>
 
-    <el-dialog
-      v-model="permDialog.visible"
-      :title="`权限配置 · ${permDialog.row?.name || ''}`"
-      width="620px"
-      destroy-on-close
-      @open="syncCheckedKeys"
-    >
+    <!-- 分配新账号 -->
+    <el-dialog v-model="createDialog.visible" title="分配管理员账号" width="480px">
       <el-alert
         type="warning"
         show-icon
         :closable="false"
-        title="权限变更会立即生效，并记录操作人、时间与前后差异"
+        title="密码由系统用 BCrypt 加盐存储，对方首次登录必须修改初始密码"
         style="margin-bottom: 14px"
       />
-      <el-tree
-        ref="treeRef"
-        :data="permissionTree"
-        show-checkbox
-        node-key="id"
-        default-expand-all
-        :default-checked-keys="permDialog.checked"
-        :props="{ label: 'label', children: 'children' }"
-        @check="onTreeCheck"
-      />
+      <el-form label-position="top">
+        <el-form-item label="登录账号（3~32 位字母 / 数字 / 下划线）">
+          <el-input v-model="createForm.username" placeholder="例如 service02" />
+        </el-form-item>
+        <el-form-item label="初始密码（8~32 位，需含字母与数字）">
+          <el-input v-model="createForm.password" placeholder="例如 photo2026" show-password />
+        </el-form-item>
+        <el-form-item label="姓名">
+          <el-input v-model="createForm.realName" placeholder="真实姓名或花名" />
+        </el-form-item>
+        <el-form-item label="角色">
+          <el-select v-model="createForm.roleCode" style="width: 100%">
+            <el-option v-for="item in roleOptions" :key="item[0]" :label="item[1]" :value="item[0]" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="手机号（仅填掩码，服务端不存明文）">
+          <el-input v-model="createForm.phoneMasked" placeholder="138****0003" />
+        </el-form-item>
+        <el-form-item label="邮箱（仅填掩码）">
+          <el-input v-model="createForm.emailMasked" placeholder="ab***@photoshot.com" />
+        </el-form-item>
+      </el-form>
       <template #footer>
-        <el-button @click="permDialog.visible = false">取消</el-button>
-        <el-button type="primary" @click="submitPerm">保存权限</el-button>
+        <el-button @click="createDialog.visible = false">取消</el-button>
+        <el-button type="primary" :loading="createDialog.loading" @click="submitCreate">确认分配</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 重置密码 -->
+    <el-dialog v-model="resetDialog.visible" title="重置密码" width="440px">
+      <p class="ap-muted" style="margin-top: 0">
+        目标账号：<span class="mono">{{ resetDialog.row?.username }}</span>
+      </p>
+      <el-form label-position="top">
+        <el-form-item label="新的初始密码（8~32 位，需含字母与数字）">
+          <el-input v-model="resetDialog.newPassword" placeholder="例如 photo2027" show-password />
+        </el-form-item>
+        <el-form-item label="重置原因（写入操作审计）">
+          <el-input v-model="resetDialog.reason" placeholder="例如：本人申请，已通过工单核验" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="resetDialog.visible = false">取消</el-button>
+        <el-button type="primary" :loading="resetDialog.loading" @click="submitReset">确认重置</el-button>
       </template>
     </el-dialog>
   </div>
@@ -348,6 +418,10 @@ const roleChartOption = computed(() => ({
   gap: 12px;
   font-size: 13px;
   color: var(--c-text-sub);
+}
+
+.policy__row b {
+  color: var(--c-text);
 }
 
 .fail-warn {

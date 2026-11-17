@@ -110,3 +110,15 @@
   width: 1200px;
   height: 1800px;
 }
+
+/* 两列按钮里文案较长，缩小内边距并允许两行，避免底部选项被裁切 */
+.grid-2 .btn {
+  padding: 0 16rpx;
+  font-size: 27rpx;
+  line-height: 1.25;
+}
+
+/* 成品页不是 tab 页，但底部仍预留安全区，保证最后一张卡片可完整滚出 */
+.page--flat {
+  padding-bottom: calc(80rpx + env(safe-area-inset-bottom));
+}

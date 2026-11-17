@@ -26,12 +26,12 @@ Page({
 
   onLoad() {
     this.cameraContext = wx.createCameraContext()
-    this.startFrameDetect()
   },
 
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setSelected(2)
+      this.setTabBarHidden(false)
     }
     this.rotateGuide()
   },
@@ -59,6 +59,7 @@ Page({
 
   /* ---------------- F-CAP-01 光线实时提示 ---------------- */
   startFrameDetect() {
+    this.stopFrameDetect()
     if (!this.cameraContext || typeof this.cameraContext.onCameraFrame !== 'function') {
       // 低版本基础库不支持实时帧，退化为环境光估计
       this.setData({ lightText: '光线提示需基础库 2.7.0+', lightLevel: 'ok' })
@@ -103,7 +104,10 @@ Page({
   },
 
   onCameraReady() {
+    // 质检弹层会卸载 camera，重新挂载后需要重建 context 与帧监听
+    this.cameraContext = wx.createCameraContext()
     this.setData({ cameraReady: true, cameraError: false })
+    this.startFrameDetect()
   },
 
   onCameraError() {
@@ -116,7 +120,7 @@ Page({
 
   /* ---------------- 拍摄 ---------------- */
   takePhoto() {
-    if (!this.data.cameraReady) {
+    if (!this.data.cameraReady || !this.cameraContext) {
       wx.showToast({ title: '相机还没准备好', icon: 'none' })
       return
     }
@@ -150,6 +154,9 @@ Page({
 
   /* ---------------- F-CAP-03 端侧质检与重拍引导 ---------------- */
   runQuality(path) {
+    // 先释放相机原生层，否则会盖住质检弹层
+    this.stopFrameDetect()
+    this.setTabBarHidden(true)
     const checks = mock.QUALITY_CHECKS.map((item) => ({ key: item.key, name: item.name, desc: item.desc, state: 'wait' }))
     this.setData({ showSheet: true, checking: true, checkList: checks, checkingIndex: 0, checkScore: 0, checkPass: false })
 
@@ -198,8 +205,18 @@ Page({
   },
 
   retake() {
-    this.setData({ showSheet: false, shotPath: '' })
+    this.setData({ showSheet: false, shotPath: '', cameraReady: false })
+    this.setTabBarHidden(false)
   },
+
+  /** 自定义 tabBar 是独立层，会盖住页面底部，弹层期间先收起 */
+  setTabBarHidden(hidden) {
+    if (typeof this.getTabBar !== 'function') return
+    const bar = this.getTabBar()
+    if (bar && typeof bar.setHidden === 'function') bar.setHidden(hidden)
+  },
+
+  noop() {},
 
   /** 使用这张：按用户当前意图分流 */
   usePhoto() {
@@ -209,6 +226,7 @@ Page({
     const template = app.globalData.activeTemplate
     const spec = app.globalData.activeSpec
     this.setData({ showSheet: false })
+    this.setTabBarHidden(false)
 
     if (spec && !template) {
       wx.navigateTo({ url: '/pages/idphoto/index' })

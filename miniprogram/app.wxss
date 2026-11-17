@@ -137,13 +137,17 @@ scroll-view {
 /* ---------------- 按钮 ---------------- */
 .btn {
   height: 88rpx;
-  padding: 0 40rpx;
+  padding: 0 24rpx;
   border-radius: 999rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10rpx;
   font-size: 29rpx;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+  word-break: break-word;
   font-weight: 500;
   transition: transform 0.16s ease, opacity 0.16s ease;
 }
@@ -333,9 +337,12 @@ scroll-view {
 .sheet {
   width: 100%;
   max-height: 82vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   background: var(--c-card);
   border-radius: 36rpx 36rpx 0 0;
-  padding: 32rpx 32rpx calc(40rpx + env(safe-area-inset-bottom));
+  padding: 32rpx 32rpx calc(48rpx + env(safe-area-inset-bottom));
   animation: sheet-in 0.24s ease;
 }
 
