@@ -23,7 +23,7 @@ export const tooltip = {
   borderWidth: 0,
   padding: [8, 12],
   textStyle: { color: '#F5F9F8', fontSize: 12 },
-  extraCssText: 'border-radius:10px;box-shadow:0 10px 24px -10px rgba(47,62,61,.45);'
+  extraCssText: 'border-radius:0;box-shadow:0 10px 24px -10px rgba(47,62,61,.45);'
 }
 
 export const axisBase = {

@@ -34,11 +34,6 @@
       { "pagePath": "pages/profile/index", "text": "我的" }
     ]
   },
-  "permission": {
-    "scope.writePhotosAlbum": {
-      "desc": "用于把生成的成品图保存到你的手机相册"
-    }
-  },
   "style": "v2",
   "sitemapLocation": "sitemap.json",
   "lazyCodeLoading": "requiredComponents"

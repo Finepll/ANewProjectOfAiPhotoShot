@@ -177,7 +177,7 @@ const roleChartOption = computed(() => {
       {
         type: 'bar',
         barWidth: 13,
-        itemStyle: { borderRadius: [0, 8, 8, 0], color: barGradient('#99B6B4') },
+        itemStyle: { borderRadius: [0, 0, 0, 0], color: barGradient('#99B6B4') },
         label: { show: true, position: 'right', color: C_SUB, fontSize: 11, formatter: '{c} 人' },
         data: counts
       }

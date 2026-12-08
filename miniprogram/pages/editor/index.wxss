@@ -19,7 +19,7 @@
 .stage-wrap {
   position: relative;
   height: 760rpx;
-  border-radius: 32rpx;
+  border-radius: 0;
   overflow: hidden;
   background: #3e3630;
   box-shadow: 0 16rpx 36rpx rgba(62, 54, 48, 0.18);
@@ -65,7 +65,7 @@
 .theme-chip {
   flex: none;
   padding: 12rpx 26rpx;
-  border-radius: 999rpx;
+  border-radius: 0;
   background: var(--c-blue-soft);
   font-size: 25rpx;
   color: var(--c-ink-2);
@@ -112,18 +112,24 @@
 .sticker-item {
   position: relative;
   padding: 16rpx 30rpx;
-  border-radius: 20rpx;
+  border-radius: 0;
   background: var(--c-blue-soft);
   transition: all 0.2s ease;
 }
 
 .sticker-item--on {
-  background: var(--c-ink);
-  color: var(--c-cream);
+  background: var(--c-blue-soft);
+  box-shadow: inset 0 0 0 2rpx var(--c-tan);
 }
 
 .sticker-item__text {
   font-size: 38rpx;
+}
+
+.sticker-item__img {
+  width: 60rpx;
+  height: 60rpx;
+  display: block;
 }
 
 .sticker-item__del {
@@ -155,7 +161,7 @@
 .pack {
   flex: none;
   padding: 12rpx 24rpx;
-  border-radius: 999rpx;
+  border-radius: 0;
   background: var(--c-blue-soft);
   font-size: 24rpx;
   color: var(--c-ink-2);
@@ -175,7 +181,7 @@
 
 .lib__item {
   height: 130rpx;
-  border-radius: 20rpx;
+  border-radius: 0;
   background: var(--c-cream);
   border: 2rpx solid var(--c-line);
   display: flex;
@@ -191,6 +197,12 @@
 .lib__text {
   font-size: 40rpx;
   text-align: center;
+}
+
+.lib__img {
+  width: 88rpx;
+  height: 88rpx;
+  display: block;
 }
 
 /* ---------- 图层 ---------- */
@@ -226,7 +238,7 @@
   font-size: 22rpx;
   color: var(--c-ink-2);
   padding: 4rpx 12rpx;
-  border-radius: 999rpx;
+  border-radius: 0;
   background: var(--c-blue-soft);
 }
 

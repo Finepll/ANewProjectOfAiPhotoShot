@@ -4,7 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '../stores/auth'
 import { useAppStore } from '../stores/app'
-import { buildNotifications, demoMeta } from '../mock'
+import { getNotificationsSummary } from '../api/admin'
+
+const demoMeta = { version: 'V3.4', featureCount: 39 }
 
 const route = useRoute()
 const router = useRouter()
@@ -49,8 +51,17 @@ const visibleMenus = computed(() => {
   return menus.filter((menu) => !menu.roles || menu.roles.includes(roleKey))
 })
 
-/* 通知条数由退款 / 云任务 / 模板的真实数据算出，不在文案里写死 */
-const notifications = computed(() => buildNotifications())
+/* 待办通知直接读 MySQL 聚合结果，页面切换时刷新一次 */
+const notifications = ref([])
+
+async function loadNotifications() {
+  try {
+    const data = await getNotificationsSummary()
+    notifications.value = data.notifications || []
+  } catch (err) {
+    notifications.value = []
+  }
+}
 
 /* 角标只该显示「真的要处理几件事」。buildNotifications 无论有没有待办都返回
    固定几条（没有时给一条「已清空」的灰条目），直接数数组长度会永远停在 3。 */
@@ -78,7 +89,10 @@ const railCollapsed = computed(() => collapsed.value && !isNarrow.value)
 
 /* 切页要回到顶部。window 在这里不滚动——滚动发生在常驻的 el-scrollbar 里，
    router 的 scrollBehavior 管不到它，所以长表格滚到底再点别的页会停在原处。 */
-watch(activePath, () => mainScrollRef.value?.setScrollTop(0))
+watch(activePath, () => {
+  mainScrollRef.value?.setScrollTop(0)
+  loadNotifications()
+})
 
 /* 从通知跳进「分组内的子路由」时，ElMenu 只会更新高亮，不会展开父分组
    （它只在菜单项注册时算一次展开态），于是激活块藏在收起的分组里；
@@ -114,6 +128,7 @@ onMounted(() => {
   narrowQuery.addEventListener('change', onNarrowChange)
   window.addEventListener('resize', onResize)
   onResize()
+  loadNotifications()
 })
 onBeforeUnmount(() => {
   narrowQuery.removeEventListener('change', onNarrowChange)
@@ -206,11 +221,11 @@ function comingSoon(name) {
         <template v-if="!railCollapsed">
           <div class="sidebar__footer-row">
             <span class="sidebar__dot"></span>
-            <span>演示数据 · 未接后端</span>
+            <span>MySQL 实时数据 · 只读</span>
           </div>
           <div class="sidebar__footer-sub">功能报告 {{ demoMeta.version }} · {{ demoMeta.featureCount }} 项功能</div>
         </template>
-        <el-tooltip v-else content="演示数据 · 未接后端" placement="right">
+        <el-tooltip v-else content="MySQL 实时数据 · 只读" placement="right">
           <span class="sidebar__dot"></span>
         </el-tooltip>
       </div>
@@ -243,7 +258,7 @@ function comingSoon(name) {
 
         <span class="soft-tag soft-tag--mute topbar__env">
           <el-icon :size="12"><WarningFilled /></el-icon>
-          演示数据
+          MySQL 实时
         </span>
 
         <el-popover v-model:visible="noticeVisible" placement="bottom-end" :width="300" trigger="click" popper-class="notice-popover">
@@ -302,7 +317,7 @@ function comingSoon(name) {
             </transition>
           </router-view>
           <footer class="layout__footer">
-            AI 照相馆 · 管理后台 Demo ｜ 数据为演示 Mock，接口对接 SpringBoot 后替换数据源
+            AI 照相馆 · 管理后台 ｜ 数据源：MySQL（管理端只读接口）
           </footer>
         </main>
       </el-scrollbar>
@@ -356,7 +371,7 @@ function comingSoon(name) {
   flex: none;
   width: 36px;
   height: 36px;
-  border-radius: 12px;
+  border-radius: 0;
   display: grid;
   place-items: center;
   color: #fff;
@@ -438,7 +453,7 @@ function comingSoon(name) {
   height: 44px;
   line-height: 44px;
   margin: 4px 10px;
-  border-radius: 11px;
+  border-radius: 0;
   position: relative;
   transition: background-color 0.22s ease, color 0.22s ease, transform 0.22s ease;
 }
@@ -464,7 +479,7 @@ function comingSoon(name) {
   top: 12px;
   bottom: 12px;
   width: 3px;
-  border-radius: 3px;
+  border-radius: 0;
   background: linear-gradient(180deg, #d48982, #dfb199);
 }
 
@@ -556,7 +571,7 @@ function comingSoon(name) {
   width: 36px;
   height: 36px;
   border: 1px solid var(--c-border);
-  border-radius: 10px;
+  border-radius: 0;
   background: #fff;
   color: var(--c-text-sub);
   cursor: pointer;
@@ -611,7 +626,7 @@ function comingSoon(name) {
   align-items: center;
   gap: 10px;
   padding: 4px 10px 4px 4px;
-  border-radius: 999px;
+  border-radius: 0;
   cursor: pointer;
   transition: background-color 0.22s ease;
   outline: none;
@@ -766,7 +781,7 @@ function comingSoon(name) {
    --c-primary-soft 悬停。试过让它延续栏的绿色，量出来是 1.8:1（和栏里「白字压在浅绿上」
    同一个对比度）——那是栏的设计，不适合一块飘在白卡片上的浮层。 */
 .sidebar-popup.el-popper {
-  border-radius: 12px !important;
+  border-radius: 0 !important;
   padding: 6px !important;
 }
 
@@ -785,7 +800,7 @@ function comingSoon(name) {
   line-height: 40px;
   margin: 2px 0;
   padding: 0 12px !important;
-  border-radius: 10px;
+  border-radius: 0;
   background: transparent !important;
   color: var(--c-text) !important;
 }
@@ -809,7 +824,7 @@ function comingSoon(name) {
 
 .notice-popover {
   padding: 8px !important;
-  border-radius: 14px !important;
+  border-radius: 0 !important;
 }
 
 .notice__head {
@@ -824,7 +839,7 @@ function comingSoon(name) {
   display: flex;
   gap: 10px;
   padding: 10px 6px;
-  border-radius: 10px;
+  border-radius: 0;
   cursor: pointer;
   transition: background-color 0.2s ease;
 }

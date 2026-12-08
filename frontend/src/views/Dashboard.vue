@@ -5,28 +5,23 @@ import { ElMessage } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import StatCard from '../components/StatCard.vue'
 import ChartBox from '../components/ChartBox.vue'
-import {
-  buildDashboardKpis,
-  buildDashboardSnapshot,
-  trend14,
-  categoryDist,
-  hotTemplates,
-  taskStatusDist,
-  buildTodoList
-} from '../mock'
-import { usePlansStore } from '../stores/plans'
+import { getDashboardOverview } from '../api/admin'
 import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, areaGradient, barGradient, hexA } from '../utils/chartTheme'
 
 const router = useRouter()
-const plansStore = usePlansStore()
 
-const kpis = ref(buildDashboardKpis())
-const trend = ref({ ...trend14 })
-/* 待办条数由各业务页的真实数据算出（见 mock 的 buildTodoList），
-   不在这里写死数字，避免和退款页/模板页对不上。
-   规格那条必须把 store 传进去：buildTodoList 默认读的是 mock 里的静态常量，
-   而规格页编辑的是 store 里那份，不传就永远显示旧的生效日期。 */
-const todoList = computed(() => buildTodoList(plansStore.list))
+
+const kpis = ref([])
+const trend = ref({ days: [], generated: [], success: [], successRate: [], revenue: [] })
+const categoryDist = ref([])
+const hotTemplates = ref([])
+const taskStatusDist = ref([])
+const todoList = ref([])
+
+const successRateText = computed(() => {
+  const item = kpis.value.find((row) => row.key === 'success')
+  return item ? `成功率 ${item.value}%` : '成功率 —'
+})
 
 /* 顶部「今日」标签跟随本机时间，跨天自动更新 */
 const now = ref(new Date())
@@ -57,25 +52,27 @@ function later(fn, ms) {
   return id
 }
 
-function refresh() {
+async function load(showMessage = false) {
   loading.value = true
-  later(() => {
-    /* 曲线和 KPI 卡从同一个快照里出来，刷新后卡片和柱子仍然对得上。
-       原先这里分三处各自随机：曲线用新种子重新游走、每张 KPI 卡再各乘一个
-       独立的 ±6% 系数、成功率那张卡甚至能刷出 102.5%——
-       而它旁边那张图里画的成功率曲线，y 轴上限就是 100。 */
-    const snapshot = buildDashboardSnapshot(Math.random() * 10 + 1)
-    trend.value = snapshot.trend
-    /* 只让「较昨日」这类对比标签轻微晃动：它是跟昨天比出来的数，
-       页面上没有任何一处拿它做加减，晃了也不会和别的数字打架。 */
-    kpis.value = snapshot.kpis.map((item) => ({
-      ...item,
-      delta: Number((item.delta + (Math.random() - 0.5) * 4).toFixed(1))
-    }))
+  try {
+    const data = await getDashboardOverview()
+    kpis.value = data.kpis || []
+    trend.value = data.trend || { days: [], generated: [], success: [], successRate: [], revenue: [] }
+    categoryDist.value = data.categoryDist || []
+    hotTemplates.value = data.hotTemplates || []
+    taskStatusDist.value = data.taskStatusDist || []
+    todoList.value = data.todo || []
     chartKey.value += 1
+    if (showMessage) ElMessage.success('已从 MySQL 重新读取看板数据')
+  } catch (err) {
+    ElMessage.error(err.message || '看板数据加载失败')
+  } finally {
     loading.value = false
-    ElMessage.success('看板数据已刷新（走势曲线重新采样，跨页面共享的指标保持不变）')
-  }, 620)
+  }
+}
+
+function refresh() {
+  load(true)
 }
 
 onMounted(() => {
@@ -83,11 +80,7 @@ onMounted(() => {
     now.value = new Date()
   }, 60000)
 
-  // 首屏做一次轻微的入场刷新，让图表有动态感
-  later(() => {
-    loading.value = true
-    later(() => (loading.value = false), 380)
-  }, 120)
+  load()
 })
 
 onBeforeUnmount(() => {
@@ -100,31 +93,31 @@ onBeforeUnmount(() => {
 const trendOption = computed(() => ({
   color: PALETTE,
   tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: hexA('#99B6B4', 0.5) } } },
-  legend: { ...legendBase, data: ['端侧生成', '云增强', '成功率'], top: 4, right: 8 },
+  legend: { ...legendBase, data: ['云任务总量', '成功任务', '成功率'], top: 4, right: 8 },
   grid: { ...gridBase, top: 46, right: 46 },
   xAxis: { ...catAxis, data: trend.value.days, boundaryGap: false },
   yAxis: [
-    { ...valAxis, name: '张', nameTextStyle: { color: C_SUB, fontSize: 11 } },
-    { ...valAxis, name: '%', min: 88, max: 100, splitLine: { show: false }, nameTextStyle: { color: C_SUB, fontSize: 11 } }
+    { ...valAxis, name: '次', nameTextStyle: { color: C_SUB, fontSize: 11 } },
+    { ...valAxis, name: '%', min: 0, max: 100, splitLine: { show: false }, nameTextStyle: { color: C_SUB, fontSize: 11 } }
   ],
   series: [
     {
-      name: '端侧生成',
+      name: '云任务总量',
       type: 'line',
       smooth: true,
       showSymbol: false,
       lineStyle: { width: 2.6 },
       areaStyle: { color: areaGradient('#99B6B4') },
-      data: trend.value.local
+      data: trend.value.generated
     },
     {
-      name: '云增强',
+      name: '成功任务',
       type: 'line',
       smooth: true,
       showSymbol: false,
       lineStyle: { width: 2.6 },
       areaStyle: { color: areaGradient('#D48982') },
-      data: trend.value.cloud
+      data: trend.value.success
     },
     {
       name: '成功率',
@@ -140,7 +133,7 @@ const trendOption = computed(() => ({
 
 const categoryOption = computed(() => ({
   color: PALETTE,
-  tooltip: { ...tooltip, trigger: 'item', formatter: '{b}<br/>{c} 张（{d}%）' },
+  tooltip: { ...tooltip, trigger: 'item', formatter: '{b}<br/>{c} 个模板（{d}%）' },
   legend: { ...legendBase, orient: 'vertical', right: 4, top: 'center', itemGap: 12 },
   series: [
     {
@@ -148,7 +141,7 @@ const categoryOption = computed(() => ({
       radius: ['52%', '76%'],
       center: ['36%', '50%'],
       avoidLabelOverlap: true,
-      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 6 },
+      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 0 },
       label: { show: false },
       emphasis: {
         scale: true,
@@ -174,7 +167,7 @@ const hotOption = computed(() => ({
     {
       type: 'bar',
       barWidth: 12,
-      itemStyle: { borderRadius: [0, 8, 8, 0], color: barGradient('#99B6B4') },
+      itemStyle: { borderRadius: [0, 0, 0, 0], color: barGradient('#99B6B4') },
       label: { show: true, position: 'right', color: C_SUB, fontSize: 11 },
       data: hotTemplates.map((item) => item.value)
     }
@@ -191,7 +184,7 @@ const statusOption = computed(() => ({
       radius: ['0%', '62%'],
       center: ['50%', '44%'],
       roseType: 'radius',
-      itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
+      itemStyle: { borderRadius: 0, borderColor: '#fff', borderWidth: 2 },
       label: { color: C_SUB, fontSize: 11, formatter: '{b}\n{d}%' },
       labelLine: { length: 6, length2: 8 },
       data: taskStatusDist
@@ -200,7 +193,7 @@ const statusOption = computed(() => ({
 }))
 
 function onCategoryClick(params) {
-  ElMessage.info(`「${params.name}」共生成 ${params.value} 张，占 ${params.percent}%`)
+  ElMessage.info(`「${params.name}」当前共有 ${params.value} 个模板，占 ${params.percent}%`)
 }
 
 function goTodo(item) {
@@ -213,7 +206,7 @@ function goTodo(item) {
     <PageHeader
       title="运营看板"
       feature="F-ADM-04"
-      desc="今日生成量、云任务占比、成功率、会员收入与待办事项集中呈现；数据为演示 Mock，用于验证后台信息架构。"
+      desc="云端任务、成功率、会员收入与待办均来自 MySQL；端侧生成按合规要求不落库，因此不在管理端统计。"
       :tags="[todayTag]"
     >
       <template #actions>
@@ -241,7 +234,7 @@ function goTodo(item) {
         :icon="item.icon"
         :tone="item.tone"
         :hint="item.hint"
-        :invert="item.key === 'refund'"
+        :invert="item.invert || item.key === 'refund'"
       />
     </div>
 
@@ -249,10 +242,10 @@ function goTodo(item) {
     <div class="grid-2">
       <div class="ap-card">
         <div class="ap-card__head">
-          <div class="ap-card__title">近 14 天生成趋势</div>
+          <div class="ap-card__title">近 14 天云端任务趋势</div>
           <div class="ap-toolbar">
-            <span class="soft-tag soft-tag--primary">端侧 + 云端</span>
-            <span class="ap-muted">单位：张 / %</span>
+            <span class="soft-tag soft-tag--primary">仅云端任务</span>
+            <span class="ap-muted">单位：次 / %</span>
           </div>
         </div>
         <div class="ap-card__body">
@@ -262,7 +255,7 @@ function goTodo(item) {
 
       <div class="ap-card">
         <div class="ap-card__head">
-          <div class="ap-card__title">模板分类分布</div>
+          <div class="ap-card__title">模板分类数量</div>
           <span class="ap-muted">点击扇区查看明细</span>
         </div>
         <div class="ap-card__body">
@@ -275,8 +268,8 @@ function goTodo(item) {
     <div class="grid-3">
       <div class="ap-card">
         <div class="ap-card__head">
-          <div class="ap-card__title">热门模板 Top 8</div>
-          <span class="ap-muted">近 7 天使用量</span>
+          <div class="ap-card__title">模板引用量 Top 8</div>
+          <span class="ap-muted">历史工程引用次数</span>
         </div>
         <div class="ap-card__body">
           <ChartBox :option="hotOption" :height="330" />
@@ -286,7 +279,7 @@ function goTodo(item) {
       <div class="ap-card">
         <div class="ap-card__head">
           <div class="ap-card__title">任务状态占比</div>
-          <span class="soft-tag soft-tag--success">成功率 97.2%</span>
+          <span class="soft-tag soft-tag--success">{{ successRateText }}</span>
         </div>
         <div class="ap-card__body">
           <ChartBox :option="statusOption" :height="330" />
@@ -309,7 +302,7 @@ function goTodo(item) {
           </div>
           <div class="todo__tip">
             <el-icon :size="13"><InfoFilled /></el-icon>
-            演示数据：真实环境由 F-ADM-04 运营看板接口下发
+            数据源：MySQL 明细实时聚合
           </div>
         </div>
       </div>
@@ -357,7 +350,7 @@ function goTodo(item) {
   gap: 10px;
   padding: 11px 12px;
   border: 1px solid var(--c-border);
-  border-radius: 12px;
+  border-radius: 0;
   cursor: pointer;
   transition: all 0.24s ease;
   background: #fff;
@@ -378,7 +371,7 @@ function goTodo(item) {
 .todo__bar {
   width: 4px;
   height: 30px;
-  border-radius: 4px;
+  border-radius: 0;
   flex: none;
 }
 

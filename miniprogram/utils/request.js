@@ -85,14 +85,14 @@ function buildError(code, message) {
 
 /* ==================== 账号与协议接口（F-ACC-01 ~ F-ACC-04） ==================== */
 
-/** 下发登录验证码：5 分钟有效、60 秒频控、单日上限；开发模式响应里带 devCode */
-function sendLoginCode(phone) {
-  return request({ url: '/user/auth/code', method: 'POST', data: { phone: phone } })
+/** 下发邮箱登录验证码：10 分钟有效、60 秒频控、单日上限；开发模式响应里带 devCode */
+function sendEmailLoginCode(email) {
+  return request({ url: '/user/auth/email/code', method: 'POST', data: { email: email } })
 }
 
-/** 登录（未注册自动注册）；agreements 传 [{code, version}] 完成协议存证 */
-function login(payload) {
-  return request({ url: '/user/auth/login', method: 'POST', data: payload })
+/** 邮箱登录（未注册自动注册）；agreements 传 [{code, version}] 完成协议存证 */
+function loginByEmail(payload) {
+  return request({ url: '/user/auth/email/login', method: 'POST', data: payload })
 }
 
 /** 我的：资料 + 额度 + 隐私开关 + 协议状态 */
@@ -139,8 +139,8 @@ module.exports = {
   setToken,
   clearToken,
   request,
-  sendLoginCode,
-  login,
+  sendEmailLoginCode,
+  loginByEmail,
   fetchMe,
   signAgreement,
   revokeAgreement,

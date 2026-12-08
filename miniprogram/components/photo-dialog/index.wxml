@@ -1,0 +1,16 @@
+<!-- 缺人像照提示：点击框外空白处取消，点击框体不关闭 -->
+<view
+  class="photo-mask"
+  wx:if="{{show}}"
+  bindtap="onClose"
+  catchtouchmove="noop"
+>
+  <view class="photo-dialog" catchtap="noop">
+    <view class="photo-dialog__title">{{title}}</view>
+    <view class="photo-dialog__content">{{content}}</view>
+    <view class="photo-dialog__actions">
+      <view class="photo-dialog__action" bindtap="onAlbum">相册导入</view>
+      <view class="photo-dialog__action photo-dialog__action--primary" bindtap="onCamera">去拍摄</view>
+    </view>
+  </view>
+</view>

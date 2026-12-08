@@ -13,8 +13,8 @@ page {
   --c-ink-2: #6d6357;
   --c-ink-3: #9c9285;
   --c-line: #e7e0d3;
-  --r-lg: 28rpx;
-  --r-md: 20rpx;
+  --r-lg: 0rpx;
+  --r-md: 0rpx;
   --shadow: 0 10rpx 30rpx rgba(62, 54, 48, 0.07);
 
   background: var(--c-cream);
@@ -130,7 +130,7 @@ scroll-view {
   content: '';
   width: 8rpx;
   height: 28rpx;
-  border-radius: 8rpx;
+  border-radius: 0;
   background: linear-gradient(180deg, var(--c-tan), var(--c-blue));
 }
 
@@ -138,7 +138,7 @@ scroll-view {
 .btn {
   height: 88rpx;
   padding: 0 24rpx;
-  border-radius: 999rpx;
+  border-radius: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -192,7 +192,7 @@ scroll-view {
   display: inline-flex;
   align-items: center;
   padding: 4rpx 16rpx;
-  border-radius: 999rpx;
+  border-radius: 0;
   font-size: 20rpx;
   line-height: 1.7;
   background: var(--c-blue-soft);
@@ -262,7 +262,7 @@ scroll-view {
 .cell__icon {
   width: 64rpx;
   height: 64rpx;
-  border-radius: 20rpx;
+  border-radius: 0;
   background: var(--c-blue-soft);
   display: flex;
   align-items: center;
@@ -341,7 +341,7 @@ scroll-view {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   background: var(--c-card);
-  border-radius: 36rpx 36rpx 0 0;
+  border-radius: 0;
   padding: 32rpx 32rpx calc(48rpx + env(safe-area-inset-bottom));
   animation: sheet-in 0.24s ease;
 }
@@ -366,14 +366,14 @@ scroll-view {
 /* ---------------- 进度条 ---------------- */
 .bar {
   height: 12rpx;
-  border-radius: 999rpx;
+  border-radius: 0;
   background: var(--c-blue-soft);
   overflow: hidden;
 }
 
 .bar__inner {
   height: 100%;
-  border-radius: 999rpx;
+  border-radius: 0;
   background: linear-gradient(90deg, var(--c-blue), var(--c-tan));
   transition: width 0.4s ease;
 }

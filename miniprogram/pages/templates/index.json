@@ -1,4 +1,6 @@
 {
   "navigationBarTitleText": "模板市场",
-  "usingComponents": {}
+  "usingComponents": {
+    "photo-dialog": "/components/photo-dialog/index"
+  }
 }

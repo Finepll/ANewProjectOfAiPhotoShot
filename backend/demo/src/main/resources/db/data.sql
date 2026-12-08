@@ -84,17 +84,19 @@ ON DUPLICATE KEY UPDATE `created_at` = VALUES(`created_at`);
 -- ---------------------------------------------------------------------
 INSERT INTO `app_member_plan`
   (`plan_code`,`plan_name`,`plan_type`,`price`,`origin_price`,`duration_days`,`quota_gain`,`model_tier`,
+   `upgrade_policy`,
    `export_max_edge`,`benefits_json`,`tag`,`recommend`,`status`,`version`,`effective_at`,`updated_by`,`created_at`,`updated_at`)
 VALUES
-  ('PL-M','月卡',1,19.00,29.00,30,20,'STANDARD',2400,
-   JSON_ARRAY('每日 5 张免费额度','高清无水印导出','端侧模型包全量下发'),'尝鲜',0,1,1,NOW(),'system',NOW(),NOW()),
-  ('PL-Q','季卡',1,49.00,87.00,90,60,'STANDARD',3200,
-   JSON_ARRAY('每日 5 张免费额度','高清无水印导出','影棚模板全解锁','云增强 20 次/月'),'推荐',1,1,1,NOW(),'system',NOW(),NOW()),
-  ('PL-Y','年卡',1,149.00,348.00,365,240,'HIGH',4096,
-   JSON_ARRAY('每日 5 张免费额度','高清无水印导出','影棚模板全解锁','云增强 20 次/月','新主题包优先体验'),'最划算',0,1,1,NOW(),'system',NOW(),NOW()),
-  ('PL-P10','单次包 · 10 张',2,9.90,19.90,0,10,'STANDARD',2400,
-   JSON_ARRAY('10 张云增强额度','高清无水印导出'),'按次',0,1,1,NOW(),'system',NOW(),NOW())
+  ('PL-M','月卡',1,19.00,29.00,30,20,'STANDARD',
+   '按剩余天数折算 50%',2400,JSON_ARRAY('每日 5 张免费额度','高清无水印导出','端侧模型包全量下发'),'尝鲜',0,1,1,NOW(),'system',NOW(),NOW()),
+  ('PL-Q','季卡',1,49.00,87.00,90,60,'STANDARD',
+   '按剩余天数折算 60%',3200,JSON_ARRAY('每日 5 张免费额度','高清无水印导出','影棚模板全解锁','云增强 20 次/月'),'推荐',1,1,1,NOW(),'system',NOW(),NOW()),
+  ('PL-Y','年卡',1,149.00,348.00,365,240,'HIGH',
+   '按剩余天数折算 70%',4096,JSON_ARRAY('每日 5 张免费额度','高清无水印导出','影棚模板全解锁','云增强 20 次/月','新主题包优先体验'),'最划算',0,1,1,NOW(),'system',NOW(),NOW()),
+  ('PL-P10','单次包 · 10 张',2,9.90,19.90,0,10,'STANDARD',
+   '不支持折算升级',2400,JSON_ARRAY('10 张云增强额度','高清无水印导出'),'按次',0,1,1,NOW(),'system',NOW(),NOW())
 ON DUPLICATE KEY UPDATE `plan_name` = VALUES(`plan_name`), `price` = VALUES(`price`),
+  `upgrade_policy` = VALUES(`upgrade_policy`),
   `origin_price` = VALUES(`origin_price`), `quota_gain` = VALUES(`quota_gain`),
   `benefits_json` = VALUES(`benefits_json`), `updated_at` = NOW();
 
@@ -119,19 +121,36 @@ ON DUPLICATE KEY UPDATE `spec_name` = VALUES(`spec_name`), `size_px` = VALUES(`s
 -- ---------------------------------------------------------------------
 INSERT INTO `app_studio_template`
   (`template_code`,`template_name`,`category`,`scene_desc`,`tags`,`bundle_version`,`bundle_size_mb`,
+   `copyright_source`,`spec_text`,`asset_desc`,`support_blur`,`support_stylize`,`cover_tone`,`referenced_count`,
    `preview_key`,`sort_no`,`status`,`updated_by`,`created_at`,`updated_at`)
 VALUES
-  ('ST-01','暖光影棚','渐变','米色幕布 · 柔光','人像,通用','V1',12.40,'studio/st-01.png',1,1,'system',NOW(),NOW()),
-  ('ST-02','雾蓝影棚','渐变','灰蓝幕布 · 冷调','证件,商务','V1',11.90,'studio/st-02.png',2,1,'system',NOW(),NOW()),
-  ('ST-03','落地窗自然光','自然窗光','侧逆光 · 通透','写真,氛围','V1',14.20,'studio/st-03.png',3,1,'system',NOW(),NOW()),
-  ('ST-04','米白无影墙','纯色','纯色背景 · 干净','简历,通用','V1',8.60,'studio/st-04.png',4,1,'system',NOW(),NOW()),
-  ('ST-05','墨色影棚','实景影棚','深褐幕布 · 高对比','质感,高级','V1',13.10,'studio/st-05.png',5,1,'system',NOW(),NOW()),
-  ('ST-06','驼色影棚','渐变','暖驼幕布 · 复古','复古,写真','V1',12.00,'studio/st-06.png',6,1,'system',NOW(),NOW()),
-  ('ST-07','校园草坪','实景影棚','毕业季 · 室外感','毕业,青春','V1',15.40,'studio/st-07.png',7,1,'system',NOW(),NOW()),
-  ('ST-08','花房写真','节日主题','清新 · 浅色花影','写真,清新','V1',16.20,'studio/st-08.png',8,1,'system',NOW(),NOW())
+  ('ST-01','暖光影棚','渐变','米色幕布 · 柔光','人像,通用','V1',12.40,'合作摄影师授权','1080×1440 引导框','底图 1080×1440 / 蒙版 1024×1024',1,0,1,78,'studio/st-01.png',1,1,'system',NOW(),NOW()),
+  ('ST-02','雾蓝影棚','渐变','灰蓝幕布 · 冷调','证件,商务','V1',11.90,'合作摄影师授权','1080×1440 引导框','底图 1080×1440 / 蒙版 1024×1024',1,0,1,63,'studio/st-02.png',2,1,'system',NOW(),NOW()),
+  ('ST-03','落地窗自然光','自然窗光','侧逆光 · 通透','写真,氛围','V1',14.20,'待补充来源','1080×1440 引导框','底图 1080×1440 / 蒙版 1024×1024',1,0,2,0,'studio/st-03.png',3,0,'system',NOW(),NOW()),
+  ('ST-04','米白无影墙','纯色','纯色背景 · 干净','简历,通用','V1',8.60,'自有拍摄','25×35mm / 295×413px','纯色底 600×800 / 蒙版 512×512',0,0,0,186,'studio/st-04.png',4,1,'system',NOW(),NOW()),
+  ('ST-05','墨色影棚','实景影棚','深褐幕布 · 高对比','质感,高级','V1',13.10,'自有设计','1080×1440 引导框','底图 1080×1440 / 蒙版 1024×1024',1,0,3,24,'studio/st-05.png',5,1,'system',NOW(),NOW()),
+  ('ST-06','驼色影棚','渐变','暖驼幕布 · 复古','复古,写真','V1',12.00,'自有设计','1080×1440 引导框','底图 1080×1440 / LUT / 蒙版 1024×1024',1,1,2,31,'studio/st-06.png',6,1,'system',NOW(),NOW()),
+  ('ST-07','校园草坪','实景影棚','毕业季 · 室外感','毕业,青春','V1',15.40,'自有设计','1080×1440 引导框','底图 1080×1440 / 换装层 2 / 蒙版 1024×1024',1,0,3,27,'studio/st-07.png',7,1,'system',NOW(),NOW()),
+  ('ST-08','花房写真','节日主题','清新 · 浅色花影','写真,清新','V1',16.20,'第三方素材（已附授权书）','1080×1440 引导框','风格化底图 1080×1440 / LUT / 蒙版 1024×1024',1,1,2,9,'studio/st-08.png',8,1,'system',NOW(),NOW())
 ON DUPLICATE KEY UPDATE `template_name` = VALUES(`template_name`), `category` = VALUES(`category`),
+  `copyright_source` = VALUES(`copyright_source`), `spec_text` = VALUES(`spec_text`), `asset_desc` = VALUES(`asset_desc`),
+  `support_blur` = VALUES(`support_blur`), `support_stylize` = VALUES(`support_stylize`), `cover_tone` = VALUES(`cover_tone`),
+  `referenced_count` = VALUES(`referenced_count`),
   `scene_desc` = VALUES(`scene_desc`), `tags` = VALUES(`tags`), `bundle_size_mb` = VALUES(`bundle_size_mb`),
   `updated_at` = NOW();
+
+-- ---------------------------------------------------------------------
+-- 5.1 贴纸素材包（F-STU 装饰能力：贴纸包由后台维护、端侧按包下发）
+-- ---------------------------------------------------------------------
+INSERT INTO `app_sticker_pack`
+  (`pack_code`,`pack_name`,`sticker_count`,`size_mb`,`status`,`updated_by`,`created_at`,`updated_at`)
+VALUES
+  ('STK-01','毕业季',24,3.20,1,'system',NOW(),NOW()),
+  ('STK-02','节日氛围',36,4.60,1,'system',NOW(),NOW()),
+  ('STK-03','职场标签',18,2.40,1,'system',NOW(),NOW()),
+  ('STK-04','手绘涂鸦',42,5.10,0,'system',NOW(),NOW())
+ON DUPLICATE KEY UPDATE `pack_name` = VALUES(`pack_name`), `sticker_count` = VALUES(`sticker_count`),
+  `size_mb` = VALUES(`size_mb`), `status` = VALUES(`status`), `updated_at` = NOW();
 
 -- ---------------------------------------------------------------------
 -- 6. 端侧模型包（F-SRV-02：包内只留小体积必备项，其余按需下载）

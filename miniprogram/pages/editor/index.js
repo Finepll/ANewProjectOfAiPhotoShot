@@ -11,8 +11,8 @@ Page({
     activeTheme: mock.THEME_PACKS[0],
     stickers: [],
     stickerLib: mock.STICKERS,
-    stickerPacks: ['全部'],
-    activePack: '全部',
+    stickerPacks: ['图像贴纸'],
+    activePack: '图像贴纸',
     visibleStickers: mock.STICKERS,
     selectedSticker: '',
     dragTarget: 'person',
@@ -28,7 +28,7 @@ Page({
     layers: [
       { key: 'bg', name: '影棚背景层', visible: true },
       { key: 'person', name: '人像层（抠图羽化）', visible: true },
-      { key: 'sticker', name: '贴纸 / 文字层', visible: true },
+      { key: 'sticker', name: '图像贴纸层', visible: true },
       { key: 'theme', name: '风格包调整层', visible: true }
     ],
     showStickerSheet: false,
@@ -41,10 +41,13 @@ Page({
   },
 
   onLoad(query) {
-    const packs = ['全部']
+    const packs = []
     mock.STICKERS.forEach((item) => {
       if (packs.indexOf(item.pack) === -1) packs.push(item.pack)
     })
+    if (!packs.length) packs.push('图像贴纸')
+    this.stickerImages = {}
+    this.bgImage = null
     const template =
       (query.templateId && mock.STUDIO_TEMPLATES.find((item) => item.id === query.templateId)) ||
       app.globalData.activeTemplate ||
@@ -63,6 +66,7 @@ Page({
       activeTheme: theme,
       stickers,
       stickerPacks: packs,
+      activePack: packs[0],
       selectedSticker: stickers.length ? stickers[0].id : ''
     })
   },
@@ -79,6 +83,8 @@ Page({
     this.canvas = null
     this.ctx = null
     this.image = null
+    this.stickerImages = {}
+    this.bgImage = null
   },
 
   /* ---------------- 画布初始化 ---------------- */
@@ -92,7 +98,13 @@ Page({
           return
         }
         const canvas = res[0].node
-        const dpr = (wx.getSystemInfoSync().pixelRatio || 2)
+        let winInfo = null
+        try {
+          winInfo = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
+        } catch (e) {
+          winInfo = null
+        }
+        const dpr = (winInfo && winInfo.pixelRatio) || 2
         canvas.width = res[0].width * dpr
         canvas.height = res[0].height * dpr
         const ctx = canvas.getContext('2d')
@@ -102,6 +114,8 @@ Page({
         this.cw = res[0].width
         this.ch = res[0].height
         this.dpr = dpr
+        this.preloadBackground()
+        this.preloadStickerImages()
 
         const src = app.globalData.sourcePhoto
         if (!src) {
@@ -130,6 +144,35 @@ Page({
   },
 
   /* ---------------- 绘制 ---------------- */
+  /** 背景图先缓存到 Canvas 图片对象，模板切换/首屏绘制时直接合成 */
+  preloadBackground() {
+    const bg = this.data.template && this.data.template.bg
+    if (!this.canvas || !bg || bg.type !== 'image' || !bg.src) return
+    render
+      .loadImage(this.canvas, bg.src)
+      .then((image) => {
+        if (!this.data.template || this.data.template.bg.src !== bg.src) return
+        this.bgImage = image
+        this.paint()
+      })
+      .catch(() => {})
+  },
+
+  /** 贴纸是独立 PNG，先缓存到 Canvas 图片对象，拖动时不必反复解码 */
+  preloadStickerImages() {
+    if (!this.canvas) return
+    this.stickerImages = this.stickerImages || {}
+    mock.STICKERS.forEach((item) => {
+      if (!item.image || this.stickerImages[item.image]) return
+      render
+        .loadImage(this.canvas, item.image)
+        .then((image) => {
+          this.stickerImages[item.image] = image
+          this.paint()
+        })
+        .catch(() => {})
+    })
+  },
   paint() {
     if (!this.ctx || !this.cw) return
     const ctx = this.ctx
@@ -142,11 +185,11 @@ Page({
 
     ctx.clearRect(0, 0, cw, ch)
     if (visible.bg) {
-      render.drawBackground(ctx, cw, ch, this.data.template.bg)
+      render.drawBackground(ctx, cw, ch, this.data.template.bg, this.bgImage)
       if (this.data.blur > 0) render.drawBackgroundBlur(ctx, cw, ch, this.data.template.bg, this.data.blur)
     }
     if (visible.sticker) {
-      render.drawStickers(ctx, cw, ch, this.data.stickers)
+      render.drawStickers(ctx, cw, ch, this.data.stickers, this.stickerImages)
     }
     // 人像固定最后绘制：拖动时始终压在贴纸之上
     if (visible.person && this.image) {
@@ -169,8 +212,10 @@ Page({
         ctx.strokeStyle = 'rgba(252,247,223,0.95)'
         ctx.lineWidth = 2
         ctx.setLineDash([6, 6])
-        const size = cw * 0.16
-        ctx.strokeRect(target.x * cw - size / 2, target.y * ch - size / 2, size, size)
+        const boxW = cw * (target.scale || 0.16)
+        const stickerImage = target.image && this.stickerImages ? this.stickerImages[target.image] : null
+        const boxH = stickerImage ? boxW * (stickerImage.height / stickerImage.width || 1) : boxW
+        ctx.strokeRect(target.x * cw - boxW / 2, target.y * ch - boxH / 2, boxW, boxH)
         ctx.restore()
       }
     }

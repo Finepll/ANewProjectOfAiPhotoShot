@@ -22,7 +22,7 @@
           catchtouchcancel="onTouchEnd"
         ></canvas>
         <view class="stage__hint" wx:if="{{ready}}">
-          <text class="tag tag--ink">{{dragTarget === 'sticker' ? '拖动贴纸' : '拖动人像'}}</text>
+          <text class="tag tag--ink">{{dragTarget === 'sticker' ? '拖动图像贴纸' : '拖动人像'}}</text>
           <text class="tiny">双指缩放请用下方滑块</text>
         </view>
         <view class="stage__loading" wx:if="{{!ready}}">画布准备中…</view>
@@ -37,7 +37,7 @@
           </view>
           <view class="row" style="gap: 12rpx">
             <text class="tag tag--tan" bindtap="openLayerSheet">图层</text>
-            <text class="tag" bindtap="openStickerSheet">贴纸</text>
+            <text class="tag" bindtap="openStickerSheet">图像贴纸</text>
           </view>
         </view>
 
@@ -167,7 +167,8 @@
             data-id="{{item.id}}"
             bindtap="selectSticker"
           >
-            <text class="sticker-item__text">{{item.text}}</text>
+            <image wx:if="{{item.image}}" class="sticker-item__img" src="{{item.image}}" mode="aspectFit" />
+            <text wx:else class="sticker-item__text">{{item.text}}</text>
             <text class="sticker-item__del" data-id="{{item.id}}" catchtap="removeSticker">✕</text>
           </view>
         </view>
@@ -189,7 +190,7 @@
 <!-- 贴纸选择 -->
 <view class="mask" wx:if="{{showStickerSheet}}" catchtap="closeStickerSheet">
   <view class="sheet" catchtap="noop">
-    <view class="sheet__title">贴纸与文字</view>
+    <view class="sheet__title">图像贴纸</view>
     <scroll-view class="packs" scroll-x enable-flex show-scrollbar="{{false}}">
       <view class="packs__track">
         <view
@@ -209,7 +210,8 @@
         data-id="{{item.id}}"
         bindtap="addSticker"
       >
-        <text class="lib__text">{{item.text}}</text>
+        <image wx:if="{{item.image}}" class="lib__img" src="{{item.image}}" mode="aspectFit" />
+        <text wx:else class="lib__text">{{item.text}}</text>
       </view>
     </view>
   </view>
@@ -229,7 +231,7 @@
       <text class="layer__op" data-key="{{item.key}}" data-dir="1" bindtap="moveLayer">下移</text>
       <text class="layer__op" data-key="{{item.key}}" bindtap="toggleLayer">{{item.visible ? '隐藏' : '显示'}}</text>
     </view>
-    <view class="tiny" style="margin-top: 10rpx">人像层固定置顶，图层顺序只影响背景与贴纸。</view>
+    <view class="tiny" style="margin-top: 10rpx">人像层固定置顶，图层顺序只影响背景与图像贴纸。</view>
   </view>
 </view>
 
@@ -239,7 +241,7 @@
     <view class="sheet__title">多模型能力编排</view>
     <view class="tiny">大模型中枢拆解需求 → 生成能力 DAG → 依次调用底层模型</view>
     <view class="bar" style="margin: 22rpx 0 18rpx">
-      <view class="bar__inner" style="width: {{pipelinePercent}}%"></view>
+      <view class="bar__inner" style="width: {{pipelinePercent + '%'}}"></view>
     </view>
     <view class="pipe" wx:for="{{pipeline}}" wx:key="key">
       <view class="pipe__dot pipe__dot--{{item.state}}"></view>

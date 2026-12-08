@@ -75,13 +75,13 @@ module.exports = {
 
   /**
    * 用登录响应刷新本机信息（F-ACC-01）。
-   * 手机号明文不落本机：只保留掩码用于展示，令牌单独存放。
+   * 邮箱明文不落本机：只保留掩码用于展示，令牌单独存放。
    */
   applyLogin(data) {
     const info = (data && data.user) || {}
     const user = {
       id: info.id,
-      phoneMask: info.phoneMasked || '',
+      emailMask: info.emailMasked || '',
       nickname: info.nickname || '影友',
       avatarText: (info.nickname || '影').slice(0, 1),
       registerAt: info.registerAt || '',
@@ -107,7 +107,7 @@ module.exports = {
     if (!data) return null
     const user = {
       id: data.id,
-      phoneMask: data.phoneMasked || '',
+      emailMask: data.emailMasked || '',
       nickname: data.nickname || '影友',
       avatarText: (data.nickname || '影').slice(0, 1),
       registerAt: data.registerAt || '',

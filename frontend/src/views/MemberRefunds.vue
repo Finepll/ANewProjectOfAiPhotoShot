@@ -1,22 +1,52 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import StatCard from '../components/StatCard.vue'
 import ChartBox from '../components/ChartBox.vue'
-import { refunds, refundTrend, refundSteps, refundReasons, REFUND_TOTAL_30D, sumThisMonth, todayStamp } from '../mock'
+import { getMemberRefundsOverview } from '../api/admin'
 import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, barGradient, areaGradient } from '../utils/chartTheme'
 
-/* flow / skipped 是嵌套数组，必须逐层复制：
-   只做浅拷贝的话 {...item} 里的 flow 仍指向 mock 源数组，
-   审批时 push 的流水会写回模块级数据，下次进入本页状态已复位、流水却还留着。 */
-const list = ref(
-  refunds.map((item) => ({
-    ...item,
-    flow: item.flow.map((ev) => ({ ...ev })),
-    skipped: [...(item.skipped || [])]
-  }))
-)
+const list = ref([])
+const refundTrend = ref({ days: [], amount: [], rate: [] })
+const refundReasons = ref([])
+const refundTotal = ref(0)
+const loading = ref(false)
+
+const refundSteps = [
+  { title: '用户申请', desc: '小程序内提交，附订单号与理由' },
+  { title: '客服初审', desc: '核验订单与权益使用情况' },
+  { title: '主管复核', desc: '金额 ≥ 100 元或已使用权益需复核' },
+  { title: '财务打款', desc: '原路退回，同步渠道流水号' },
+  { title: '权益回收', desc: '回收未使用权益并写入账单流水' }
+]
+
+async function load() {
+  loading.value = true
+  try {
+    const data = await getMemberRefundsOverview()
+    list.value = (data.refunds || []).map((item) => ({
+      ...item,
+      flow: (item.flow || []).map((ev) => ({ ...ev })),
+      skipped: [...(item.skipped || [])]
+    }))
+    refundTrend.value = data.refundTrend || { days: [], amount: [], rate: [] }
+    refundReasons.value = data.refundReasons || []
+    refundTotal.value = data.refundTotal30d || 0
+  } catch (err) {
+    ElMessage.error(err.message || '退款数据加载失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
+
+function stampNow() {
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
 const statusFilter = ref('全部')
 
 const statusOptions = ['全部', '待初审', '待复核', '已打款', '已驳回']
@@ -25,27 +55,29 @@ const filtered = computed(() =>
   list.value.filter((item) => statusFilter.value === '全部' || item.status === statusFilter.value)
 )
 
-/* 四项指标全部从数据算出来：
-   - 「本月退款金额」原先写死 3862，而按同屏那张趋势图的 10 月各日金额相加是 3367；
-   - 「退款率」原先写死 1.24%，趋势图末点画的是 1.40%——
-     卡片和它旁边的曲线在同一天给出两个数，看的人不知道该信哪个；
-   - 「待主管复核」的说明原先写「金额 ≥ 100 元」，而判定函数还有第二个条件
-     （权益已使用），19 元却卡在待复核的单子点开来看不出原因。 */
+const refundAmount14d = computed(() =>
+  refundTrend.value.amount.reduce((sum, value) => sum + Number(value || 0), 0)
+)
+const latestRefundRate = computed(() => {
+  const rates = refundTrend.value.rate || []
+  return rates.length ? Number(rates[rates.length - 1] || 0) : 0
+})
+
 const stats = computed(() => [
-  { key: 'first', label: '待初审', value: list.value.filter((i) => i.status === '待初审').length, unit: '笔', icon: 'DocumentChecked', tone: 'primary', delta: 1, hint: '客服处理' },
-  { key: 'review', label: '待主管复核', value: list.value.filter((i) => i.status === '待复核').length, unit: '笔', icon: 'UserFilled', tone: 'accent', delta: 2, hint: '金额 ≥ 100 元 或 已用权益' },
-  { key: 'amount', label: '本月退款金额', value: sumThisMonth(refundTrend.days, refundTrend.amount), unit: '元', icon: 'Money', tone: 'warm', delta: -4.6, invert: true, hint: '10 月各日合计' },
+  { key: 'first', label: '待初审', value: list.value.filter((i) => i.status === '待初审').length, unit: '笔', icon: 'DocumentChecked', tone: 'primary', delta: null, hint: 'app_refund.status = 1' },
+  { key: 'review', label: '待主管复核', value: list.value.filter((i) => i.status === '待复核').length, unit: '笔', icon: 'UserFilled', tone: 'accent', delta: null, hint: '金额 ≥ 100 元 或 已用权益' },
+  { key: 'amount', label: '近 14 天已退款金额', value: refundAmount14d.value, unit: '元', icon: 'Money', tone: 'warm', delta: null, invert: true, hint: 'app_refund.amount（status = 4）' },
   {
     key: 'rate',
     label: '退款率',
-    value: refundTrend.rate[refundTrend.rate.length - 1],
+    value: latestRefundRate.value,
     unit: '%',
     digits: 2,
     icon: 'TrendCharts',
     tone: 'light',
-    delta: -0.3,
+    delta: null,
     invert: true,
-    hint: '行业均值 2.1%'
+    hint: '退款金额 / 当日订单金额，封顶 100%'
   }
 ])
 
@@ -54,7 +86,7 @@ const trendOption = computed(() => ({
   tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },
   legend: { ...legendBase, top: 0, right: 8, data: ['退款金额（元）', '退款率（%）'] },
   grid: { ...gridBase, top: 42, right: 46 },
-  xAxis: { ...catAxis, data: refundTrend.days },
+  xAxis: { ...catAxis, data: refundTrend.value.days },
   yAxis: [
     { ...valAxis, name: '元', nameTextStyle: { color: C_SUB, fontSize: 11 } },
     { ...valAxis, name: '%', splitLine: { show: false }, nameTextStyle: { color: C_SUB, fontSize: 11 } }
@@ -64,8 +96,8 @@ const trendOption = computed(() => ({
       name: '退款金额（元）',
       type: 'bar',
       barWidth: 14,
-      itemStyle: { borderRadius: [8, 8, 0, 0], color: barGradient('#DFB199') },
-      data: refundTrend.amount
+      itemStyle: { borderRadius: [0, 0, 0, 0], color: barGradient('#DFB199') },
+      data: refundTrend.value.amount
     },
     {
       name: '退款率（%）',
@@ -75,7 +107,7 @@ const trendOption = computed(() => ({
       symbolSize: 6,
       lineStyle: { width: 2.4, color: PALETTE[1] },
       areaStyle: { color: areaGradient('#D48982', 0.18, 0.01) },
-      data: refundTrend.rate
+      data: refundTrend.value.rate
     }
   ]
 }))
@@ -89,10 +121,9 @@ const reasonOption = computed(() => ({
       type: 'pie',
       radius: ['50%', '74%'],
       center: ['36%', '50%'],
-      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 6 },
+      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 0 },
       label: { show: false },
-      /* 数据在 mock 里（refundReasons），不在页面配置里写死 */
-      data: refundReasons
+      data: refundReasons.value
     }
   ]
 }))
@@ -129,7 +160,7 @@ function submitReview() {
     return
   }
   const row = list.value.find((item) => item.id === review.row.id)
-  const stamp = todayStamp()
+  const stamp = stampNow()
 
   if (review.action === 'approve') {
     /* 这一步是谁在审，取决于单据当前卡在哪：待初审 = 客服，待复核 = 主管。
@@ -148,7 +179,7 @@ function submitReview() {
     if (atService && needSecondReview(row)) {
       /* 客服通过但仍需二级复核：转主管，此时不能再往下走流水 */
       row.status = '待复核'
-      ElMessage.success(`客服初审通过，已提交主管复核（${needSecondReview(row)}）`)
+      ElMessage.success(`客服初审通过，已提交主管复核（${needSecondReview(row)}）；当前仅更新页面视图`)
       review.visible = false
       return
     }
@@ -166,7 +197,7 @@ function submitReview() {
       row.step = STAGE.RECYCLE
       row.flow.push({ stage: STAGE.RECYCLE, title: '权益回收', detail: `${stamp} · F-SRV-05 · 已回收未使用权益并写入账单流水` })
     }
-    ElMessage.success(review.recycle ? '审批通过，已提交原路退回并回收权益' : '审批通过，已提交原路退回（保留用户权益）')
+    ElMessage.success(review.recycle ? '审批通过，已提交原路退回并回收权益；当前仅更新页面视图' : '审批通过，已提交原路退回（保留用户权益）；当前仅更新页面视图')
   } else {
     /* 驳回是终态：记下是在哪一步被驳回的，链路里那一步标红 */
     const stage = row.status === '待复核' ? STAGE.MANAGER : STAGE.SERVICE
@@ -175,7 +206,7 @@ function submitReview() {
     row.step = Math.max(row.step, stage - 1)
     row.operator = '当前管理员'
     row.flow.push({ stage, title: '驳回', tone: 'error', detail: `${stamp} · 当前管理员 · ${review.reason}` })
-    ElMessage.success('已驳回，理由将同步给用户与客服')
+    ElMessage.success('已驳回，理由将同步给用户与客服；当前仅更新页面视图')
   }
   review.visible = false
 }
@@ -211,7 +242,7 @@ function statusType(status) {
 </script>
 
 <template>
-  <div class="ap-page">
+  <div v-loading="loading" class="ap-page">
     <PageHeader
       title="退款与售后处理"
       feature="F-ADM-07"
@@ -244,8 +275,8 @@ function statusType(status) {
     <div class="grid-2">
       <div class="ap-card">
         <div class="ap-card__head">
-          <div class="ap-card__title">近 14 天退款金额与退款率</div>
-          <span class="ap-muted">退款率 = 退款单 / 支付成功单</span>
+          <div class="ap-card__title">近 14 天已退款金额与退款率</div>
+          <span class="ap-muted">退款率 = 已退款金额 / 当日订单金额（封顶 100%）</span>
         </div>
         <div class="ap-card__body">
           <ChartBox :option="trendOption" :height="286" />
@@ -254,10 +285,7 @@ function statusType(status) {
       <div class="ap-card">
         <div class="ap-card__head">
           <div class="ap-card__title">退款原因分布</div>
-          <!-- 口径必须写在界面上：这张饼图是近 30 天全部 {{ REFUND_TOTAL_30D }} 笔，
-               下面表格是近期申请样例。两个数字对不上是口径不同，不是数据错，
-               但页面上不说清，看的人只会当成 bug。 -->
-          <span class="soft-tag soft-tag--warm">近 30 天 · 共 {{ REFUND_TOTAL_30D }} 笔</span>
+          <span class="soft-tag soft-tag--warm">累计退款 · 共 {{ refundTotal }} 笔</span>
         </div>
         <div class="ap-card__body">
           <ChartBox :option="reasonOption" :height="286" />
@@ -268,7 +296,7 @@ function statusType(status) {
     <div class="ap-card">
       <div class="ap-card__head">
         <div class="ap-card__title">退款申请</div>
-        <span class="ap-muted">近期申请样例 · 显示 {{ filtered.length }} / {{ list.length }} 笔</span>
+        <span class="ap-muted">MySQL 全量 · 显示 {{ filtered.length }} / {{ list.length }} 笔</span>
       </div>
       <div class="ap-card__body">
         <el-table :data="filtered" stripe>

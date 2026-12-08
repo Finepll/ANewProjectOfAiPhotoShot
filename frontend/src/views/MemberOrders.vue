@@ -1,13 +1,44 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import StatCard from '../components/StatCard.vue'
 import ChartBox from '../components/ChartBox.vue'
-import { orders, orderTrend, channelDist, reconciliation, dateKey, todayStats, plans, planGrant } from '../mock'
+import { getMemberOrdersOverview } from '../api/admin'
 import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, barGradient, areaGradient } from '../utils/chartTheme'
 
-const list = ref(orders.map((item) => ({ ...item })))
+const list = ref([])
+const orderTrend = ref({ days: [], gmv: [], orders: [] })
+const channelDist = ref([])
+const reconciliation = ref([])
+const todayStats = ref({ orders: 0, paidOrders: 0, gmv: 0 })
+const plans = ref([])
+const loading = ref(false)
+
+function dateKey(value) {
+  const d = value instanceof Date ? value : new Date(value)
+  const p = (v) => String(v).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+async function load() {
+  loading.value = true
+  try {
+    const data = await getMemberOrdersOverview()
+    list.value = data.orders || []
+    orderTrend.value = data.orderTrend || { days: [], gmv: [], orders: [] }
+    channelDist.value = data.channelDist || []
+    reconciliation.value = data.reconciliation || []
+    todayStats.value = data.todayStats || todayStats.value
+    plans.value = data.plans || []
+  } catch (err) {
+    ElMessage.error(err.message || '订单数据加载失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
 const keyword = ref('')
 const statusFilter = ref('全部')
 const channelFilter = ref('全部')
@@ -16,7 +47,7 @@ const tab = ref('list')
 
 /* 「已退款」必须在这里出现：退款单打完款后订单就是这个状态，
    漏了它这些订单在列表里既筛不出来、也没有专属配色，只能落到兜底的灰色里 */
-const statusOptions = ['全部', '已支付', '已退款', '退款中', '待支付', '支付超时', '已关闭']
+const statusOptions = ['全部', '已支付', '退款中', '已退款', '待支付', '支付中', '已关闭']
 const channelOptions = ['全部', '微信支付', 'Apple 内购', '支付宝']
 
 const filtered = computed(() => {
@@ -34,25 +65,26 @@ const filtered = computed(() => {
   })
 })
 
-/* 三项取自 todayStats（看板「今日会员收入」读的是同一个数）。
-   成功率原先写死 91.6：同一条 hint 里写着「支付成功 88 单」，
-   而 88 / 96 = 91.67，四舍五入是 91.7——卡片和它自己的说明对不上。
-   改成从两个真实计数算出来，改数字时不用记着还有第三个地方要同步。 */
+const paidRate = computed(() => {
+  const total = Number(todayStats.value.orders || 0)
+  return total ? Number(((Number(todayStats.value.paidOrders || 0) / total) * 100).toFixed(1)) : 0
+})
+
 const stats = computed(() => [
-  { key: 'gmv', label: '今日 GMV', value: todayStats.gmv, unit: '元', icon: 'Money', tone: 'primary', delta: 12.8, hint: '含单次包' },
-  { key: 'count', label: '今日订单', value: todayStats.orders, unit: '单', icon: 'Tickets', tone: 'light', delta: 6.4, hint: `支付成功 ${todayStats.paidOrders} 单` },
+  { key: 'gmv', label: '今日 GMV', value: Number(todayStats.value.gmv || 0), unit: '元', icon: 'Money', tone: 'primary', delta: null, hint: 'MySQL 今日已支付订单' },
+  { key: 'count', label: '今日订单', value: Number(todayStats.value.orders || 0), unit: '单', icon: 'Tickets', tone: 'light', delta: null, hint: `支付成功 ${todayStats.value.paidOrders || 0} 单` },
   {
     key: 'rate',
     label: '支付成功率',
-    value: Number(((todayStats.paidOrders / todayStats.orders) * 100).toFixed(1)),
+    value: paidRate.value,
     unit: '%',
     icon: 'CircleCheckFilled',
     tone: 'warm',
     digits: 1,
-    delta: 1.2,
-    hint: '近 24 小时'
+    delta: null,
+    hint: '支付成功 / 今日订单'
   },
-  { key: 'abnormal', label: '异常 / 待处理单', value: list.value.filter((item) => item.abnormal).length, unit: '单', icon: 'WarningFilled', tone: 'accent', delta: -2, invert: true, hint: '需人工核对' }
+  { key: 'abnormal', label: '异常 / 待处理单', value: list.value.filter((item) => item.abnormal).length, unit: '单', icon: 'WarningFilled', tone: 'accent', delta: null, invert: true, hint: 'order.abnormal = 1' }
 ])
 
 const gmvOption = computed(() => ({
@@ -60,7 +92,7 @@ const gmvOption = computed(() => ({
   tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },
   legend: { ...legendBase, top: 0, right: 8, data: ['GMV（元）', '订单量（单）'] },
   grid: { ...gridBase, top: 42, right: 46 },
-  xAxis: { ...catAxis, data: orderTrend.days },
+  xAxis: { ...catAxis, data: orderTrend.value.days },
   yAxis: [
     { ...valAxis, name: '元', nameTextStyle: { color: C_SUB, fontSize: 11 } },
     { ...valAxis, name: '单', splitLine: { show: false }, nameTextStyle: { color: C_SUB, fontSize: 11 } }
@@ -70,8 +102,8 @@ const gmvOption = computed(() => ({
       name: 'GMV（元）',
       type: 'bar',
       barWidth: 14,
-      itemStyle: { borderRadius: [8, 8, 0, 0], color: barGradient('#99B6B4') },
-      data: orderTrend.gmv
+      itemStyle: { borderRadius: [0, 0, 0, 0], color: barGradient('#99B6B4') },
+      data: orderTrend.value.gmv
     },
     {
       name: '订单量（单）',
@@ -81,7 +113,7 @@ const gmvOption = computed(() => ({
       symbolSize: 7,
       lineStyle: { width: 2.4 },
       areaStyle: { color: areaGradient('#D48982', 0.2, 0.01) },
-      data: orderTrend.orders
+      data: orderTrend.value.orders
     }
   ]
 }))
@@ -95,9 +127,9 @@ const channelOption = computed(() => ({
       type: 'pie',
       radius: ['50%', '74%'],
       center: ['50%', '44%'],
-      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 6 },
+      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 0 },
       label: { color: C_SUB, fontSize: 11, formatter: '{b}\n{d}%' },
-      data: channelDist
+      data: channelDist.value
     }
   ]
 }))
@@ -108,7 +140,13 @@ const deliveryDialog = reactive({ visible: false, row: null, remark: '', grant: 
 /* 可补发的权益取自规格表，标签直接念规格自己的 grant——
    原先这个下拉框只有「30 张（月卡）/ 90 张（季卡）/ 10 张（单次包）」三个写死的选项，
    季卡其实发 90 天而不是 90 张，年卡 365 天干脆没有对应选项。 */
-const grantOptions = plans.map((item) => ({ label: `${item.name} · ${item.grant}`, value: item.grant }))
+const grantOptions = computed(() =>
+  plans.value.map((item) => ({ label: `${item.name} · ${item.grant}`, value: item.grant }))
+)
+
+function planGrant(name) {
+  return plans.value.find((item) => item.name === name)?.grant || '—'
+}
 
 function openDelivery(row) {
   deliveryDialog.row = row
@@ -172,8 +210,8 @@ function openDetail(row) {
    把「支付中」也标绿等于说支付成功过。 */
 const STEP_ACTIVE = {
   待支付: 1,
-  支付超时: 1,
   已关闭: 1,
+  支付中: 2,
   已支付: 4,
   退款中: 4,
   已退款: 4
@@ -195,7 +233,7 @@ function statusType(status) {
 </script>
 
 <template>
-  <div class="ap-page">
+  <div v-loading="loading" class="ap-page">
     <PageHeader
       title="订单与账单管理"
       feature="F-ADM-06"
@@ -203,7 +241,7 @@ function statusType(status) {
       :tags="['渠道流水', '人工补发', '按日对账']"
     >
       <template #actions>
-        <el-button @click="ElMessage.info('演示 Demo：对账文件导出需对接渠道账单接口')">
+        <el-button @click="ElMessage.info('导出与渠道账单核对接口将在第二阶段接入')">
           <el-icon><Download /></el-icon>
           <span style="margin-left: 6px">导出对账</span>
         </el-button>

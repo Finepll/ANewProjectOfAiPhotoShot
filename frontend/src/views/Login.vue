@@ -379,7 +379,7 @@ function cancelPwd() {
 .brand__mark {
   width: 52px;
   height: 52px;
-  border-radius: 16px;
+  border-radius: 0;
   display: grid;
   place-items: center;
   color: #fff;
@@ -418,7 +418,7 @@ function cancelPwd() {
   color: var(--c-text-sub);
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 14px;
+  border-radius: 0;
   padding: 12px 16px;
   box-shadow: var(--sh-1);
   transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
@@ -454,7 +454,7 @@ function cancelPwd() {
   max-width: 420px;
   background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 22px;
+  border-radius: 0;
   padding: 32px 32px 26px;
   box-shadow: 0 30px 60px -32px rgba(47, 62, 61, 0.5);
   backdrop-filter: blur(10px);
@@ -537,7 +537,7 @@ function cancelPwd() {
   align-items: center;
   gap: 6px;
   padding: 9px 12px;
-  border-radius: 12px;
+  border-radius: 0;
   border: 1px solid var(--c-border);
   background: #fff;
   cursor: pointer;

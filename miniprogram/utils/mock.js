@@ -6,82 +6,92 @@
 const STUDIO_TEMPLATES = [
   {
     id: 'ST-01',
-    name: '暖光影棚',
-    scene: '米色幕布 · 柔光',
-    tags: ['人像', '通用'],
-    size: '12.4 MB',
+    name: '海边花篱',
+    scene: '海岸石阶 · 花影',
+    tags: ['写真', '清新'],
+    size: '本地 · 153 KB',
     hot: true,
-    bg: { type: 'linear', from: '#F3E3CE', to: '#C9A882', angle: 140 },
-    light: '暖光'
+    bg: {
+      type: 'image',
+      src: '/assets/picture-back/coast-fence.jpg',
+      from: '#BFD7E3',
+      to: '#7FA6B8'
+    },
+    light: '自然光'
   },
   {
     id: 'ST-02',
-    name: '雾蓝影棚',
-    scene: '灰蓝幕布 · 冷调',
-    tags: ['证件', '商务'],
-    size: '11.9 MB',
+    name: '海岸公路',
+    scene: '公路海景 · 通透',
+    tags: ['写真', '氛围'],
+    size: '本地 · 170 KB',
     hot: true,
-    bg: { type: 'linear', from: '#DCE6EC', to: '#9FB3BF', angle: 140 },
-    light: '冷光'
+    bg: {
+      type: 'image',
+      src: '/assets/picture-back/coast-road.jpg',
+      from: '#9CC9E2',
+      to: '#6E9FB9'
+    },
+    light: '日光'
   },
   {
     id: 'ST-03',
-    name: '落地窗自然光',
-    scene: '侧逆光 · 通透',
-    tags: ['写真', '氛围'],
-    size: '14.2 MB',
+    name: '海上石堤',
+    scene: '浅滩石堤 · 冷调',
+    tags: ['极简', '质感'],
+    size: '本地 · 111 KB',
     hot: false,
-    bg: { type: 'linear', from: '#FCF7DF', to: '#C7D3DB', angle: 160 },
-    light: '自然光'
+    bg: {
+      type: 'image',
+      src: '/assets/picture-back/coast-bridge.jpg',
+      from: '#CFE4EC',
+      to: '#9AB9C6'
+    },
+    light: '天光'
   },
   {
     id: 'ST-04',
-    name: '米白无影墙',
-    scene: '纯色背景 · 干净',
-    tags: ['简历', '通用'],
-    size: '8.6 MB',
+    name: '黄昏街口',
+    scene: '小镇花窗 · 暖调',
+    tags: ['复古', '街拍'],
+    size: '本地 · 169 KB',
     hot: true,
-    bg: { type: 'solid', color: '#F6F1E6' },
-    light: '柔光'
+    bg: {
+      type: 'image',
+      src: '/assets/picture-back/town-dusk.jpg',
+      from: '#EAD9C9',
+      to: '#B98C72'
+    },
+    light: '暖光'
   },
   {
     id: 'ST-05',
-    name: '墨色影棚',
-    scene: '深褐幕布 · 高对比',
-    tags: ['质感', '高级'],
-    size: '13.1 MB',
+    name: '梧桐街道',
+    scene: '林荫街道 · 自然光',
+    tags: ['青春', '街拍'],
+    size: '本地 · 227 KB',
     hot: false,
-    bg: { type: 'linear', from: '#4B4238', to: '#2E2822', angle: 150 },
-    light: '轮廓光'
+    bg: {
+      type: 'image',
+      src: '/assets/picture-back/town-plane.jpg',
+      from: '#DCE8D8',
+      to: '#8FA47C'
+    },
+    light: '树影光'
   },
   {
     id: 'ST-06',
-    name: '驼色影棚',
-    scene: '暖驼幕布 · 复古',
-    tags: ['复古', '写真'],
-    size: '12.0 MB',
+    name: '蓝调布艺',
+    scene: '针织布艺 · 柔光',
+    tags: ['写真', '柔光'],
+    size: '本地 · 109 KB',
     hot: false,
-    bg: { type: 'linear', from: '#D8C6AE', to: '#A79A8A', angle: 145 },
-    light: '柔光'
-  },
-  {
-    id: 'ST-07',
-    name: '校园草坪',
-    scene: '毕业季 · 室外感',
-    tags: ['毕业', '青春'],
-    size: '15.4 MB',
-    hot: true,
-    bg: { type: 'linear', from: '#DCE8D8', to: '#A8BFA4', angle: 150 },
-    light: '自然光'
-  },
-  {
-    id: 'ST-08',
-    name: '花房写真',
-    scene: '清新 · 浅色花影',
-    tags: ['写真', '清新'],
-    size: '16.2 MB',
-    hot: false,
-    bg: { type: 'linear', from: '#FBEFF0', to: '#E0C3B0', angle: 155 },
+    bg: {
+      type: 'image',
+      src: '/assets/picture-back/knit-blue.jpg',
+      from: '#D6E4EE',
+      to: '#A9BECF'
+    },
     light: '柔光'
   }
 ]
@@ -123,30 +133,25 @@ const ID_BACKDROPS = [
 
 /* ---------------- F-EDT-02 本机滤镜与主题风格包 ---------------- */
 const THEME_PACKS = [
-  { id: 'TH-0', name: '原图', desc: '不叠加风格', filter: 'none', tint: '#000000', alpha: 0, tag: '基础' },
-  { id: 'TH-1', name: '暖阳', desc: '暖调 · 提升肤色', filter: 'none', tint: '#DFB199', alpha: 0.16, tag: '人像' },
-  { id: 'TH-2', name: '冷调', desc: '清冷 · 通透', filter: 'none', tint: '#C7D3DB', alpha: 0.22, tag: '商务' },
-  { id: 'TH-3', name: '黑白', desc: '灰度 · 高质感', filter: 'grayscale(1)', tint: '#000000', alpha: 0, tag: '经典' },
-  { id: 'TH-4', name: '胶片', desc: '颗粒 · 低饱和', filter: 'sepia(0.35) saturate(1.15)', tint: '#A79A8A', alpha: 0.12, tag: '氛围' },
-  { id: 'TH-5', name: '像素风', desc: '马赛克 · 复古', filter: 'none', pixel: 14, tag: '趣味' },
-  { id: 'TH-6', name: '柔焦', desc: '柔光 · 朦胧', filter: 'blur(1.2px)', tint: '#FCF7DF', alpha: 0.18, tag: '写真' },
-  { id: 'TH-7', name: '锐化描边', desc: '边缘强化', filter: 'contrast(1.18) saturate(1.1)', tint: '#000000', alpha: 0, tag: '风格化' }
+  { id: 'TH-0', name: '原图', desc: '不叠加风格', filter: 'none', tint: '#000000', alpha: 0, tag: '基础', sample: '/assets/human-face/facefemale.jpg' },
+  { id: 'TH-1', name: '暖阳', desc: '暖调 · 提升肤色', filter: 'none', tint: '#DFB199', alpha: 0.16, tag: '人像', sample: '/assets/human-face/facefemale.jpg' },
+  { id: 'TH-2', name: '冷调', desc: '清冷 · 通透', filter: 'none', tint: '#C7D3DB', alpha: 0.22, tag: '商务', sample: '/assets/human-face/facemale.jpg' },
+  { id: 'TH-3', name: '黑白', desc: '灰度 · 高质感', filter: 'grayscale(1)', tint: '#000000', alpha: 0, tag: '经典', sample: '/assets/human-face/facemale.jpg' },
+  { id: 'TH-4', name: '胶片', desc: '颗粒 · 低饱和', filter: 'sepia(0.35) saturate(1.15)', tint: '#A79A8A', alpha: 0.12, tag: '氛围', sample: '/assets/human-face/facefemale.jpg' },
+  { id: 'TH-5', name: '像素风', desc: '马赛克 · 复古', filter: 'contrast(1.15) saturate(1.2)', pixel: 14, tag: '趣味', sample: '/assets/human-face/facemale.jpg' },
+  { id: 'TH-6', name: '柔焦', desc: '柔光 · 朦胧', filter: 'blur(1.2px)', tint: '#FCF7DF', alpha: 0.18, tag: '写真', sample: '/assets/human-face/facefemale.jpg' },
+  { id: 'TH-7', name: '锐化描边', desc: '边缘强化', filter: 'contrast(1.18) saturate(1.1)', tint: '#000000', alpha: 0, tag: '风格化', sample: '/assets/human-face/facemale.jpg' }
 ]
 
 /* ---------------- F-EDT-01 贴纸素材 ---------------- */
 const STICKERS = [
-  { id: 'SK-01', text: '✨', pack: '光点', x: 0.2, y: 0.24 },
-  { id: 'SK-02', text: '🎓', pack: '毕业', x: 0.74, y: 0.2 },
-  { id: 'SK-03', text: '🌸', pack: '清新', x: 0.22, y: 0.7 },
-  { id: 'SK-04', text: '⭐', pack: '光点', x: 0.78, y: 0.66 },
-  { id: 'SK-05', text: '🎀', pack: '少女', x: 0.3, y: 0.42 },
-  { id: 'SK-06', text: '🎈', pack: '节日', x: 0.68, y: 0.46 },
-  { id: 'SK-07', text: '🕶', pack: '趣味', x: 0.5, y: 0.3 },
-  { id: 'SK-08', text: '🐚', pack: '清新', x: 0.5, y: 0.78 },
-  { id: 'SK-09', text: '毕业快乐', pack: '文字', x: 0.5, y: 0.12, size: 34 },
-  { id: 'SK-10', text: '2026', pack: '文字', x: 0.5, y: 0.88, size: 34 },
-  { id: 'SK-11', text: 'BEST', pack: '文字', x: 0.2, y: 0.5, size: 30 },
-  { id: 'SK-12', text: '☀️', pack: '光点', x: 0.8, y: 0.86 }
+  { id: 'SK-00', name: '图像贴纸 01', image: '/assets/stickers/sticker00.png', pack: '图像贴纸', x: 0.2, y: 0.24, scale: 0.16 },
+  { id: 'SK-01', name: '图像贴纸 02', image: '/assets/stickers/sticker01.png', pack: '图像贴纸', x: 0.74, y: 0.2, scale: 0.16 },
+  { id: 'SK-02', name: '图像贴纸 03', image: '/assets/stickers/sticker02.png', pack: '图像贴纸', x: 0.22, y: 0.7, scale: 0.16 },
+  { id: 'SK-03', name: '图像贴纸 04', image: '/assets/stickers/sticker03.png', pack: '图像贴纸', x: 0.78, y: 0.66, scale: 0.16 },
+  { id: 'SK-04', name: '图像贴纸 05', image: '/assets/stickers/sticker04.png', pack: '图像贴纸', x: 0.3, y: 0.42, scale: 0.16 },
+  { id: 'SK-05', name: '图像贴纸 06', image: '/assets/stickers/sticker05.png', pack: '图像贴纸', x: 0.68, y: 0.46, scale: 0.16 },
+  { id: 'SK-06', name: '图像贴纸 07', image: '/assets/stickers/sticker06.png', pack: '图像贴纸', x: 0.5, y: 0.78, scale: 0.16 }
 ]
 
 /* ---------------- 拍照引导（F-CAP-01） ---------------- */

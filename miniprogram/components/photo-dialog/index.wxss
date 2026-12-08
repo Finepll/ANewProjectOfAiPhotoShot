@@ -1,0 +1,60 @@
+.photo-mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 100;
+  background: rgba(62, 54, 48, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.photo-dialog {
+  width: 620rpx;
+  background: #fff;
+  border: 2rpx solid rgba(62, 54, 48, 0.12);
+  border-radius: 0;
+  overflow: hidden;
+  box-shadow: 0 18rpx 50rpx rgba(62, 54, 48, 0.18);
+}
+
+.photo-dialog__title {
+  padding: 40rpx 40rpx 0;
+  text-align: center;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #3e3630;
+}
+
+.photo-dialog__content {
+  padding: 20rpx 44rpx 40rpx;
+  text-align: center;
+  font-size: 26rpx;
+  line-height: 1.7;
+  color: #6d6459;
+}
+
+.photo-dialog__actions {
+  display: flex;
+  border-top: 2rpx solid rgba(62, 54, 48, 0.12);
+}
+
+.photo-dialog__action {
+  flex: 1;
+  height: 92rpx;
+  line-height: 92rpx;
+  text-align: center;
+  font-size: 28rpx;
+  color: #6d6459;
+}
+
+.photo-dialog__action + .photo-dialog__action {
+  border-left: 2rpx solid rgba(62, 54, 48, 0.12);
+}
+
+.photo-dialog__action--primary {
+  color: #3e3630;
+  font-weight: 600;
+}

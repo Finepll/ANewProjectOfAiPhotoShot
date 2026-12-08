@@ -1,17 +1,39 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import ChartBox from '../components/ChartBox.vue'
-import { stateMachine, ledgerFlows, ledgerAmountOf, stateDist, lastDays, wave } from '../mock'
-import { usePlansStore } from '../stores/plans'
+import { getServiceLedgerOverview } from '../api/admin'
 import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, areaGradient } from '../utils/chartTheme'
 
-const plansStore = usePlansStore()
-/* 「变更内容」跟着规格页那份 grant 走：规格页改了「发放权益」，
-   这里的「+ 30 天」要当场变成新值，而不是继续念 mock 里的静态规格。
-   ledgerFlows 自带的那份 amount 是给纯数据检查用的默认值。 */
-const list = computed(() => ledgerFlows.map((item) => ({ ...item, amount: ledgerAmountOf(item, plansStore.grantOf) })))
+const stateMachine = [
+  { key: 'CREATED', title: '下单', desc: '小程序发起，生成预付单', from: null },
+  { key: 'PAYING', title: '支付中', desc: '调起微信支付，等待回调', from: 'CREATED' },
+  { key: 'PAID', title: '已支付', desc: '回调验签通过，写渠道流水', from: 'PAYING' },
+  { key: 'GRANTED', title: '权益入账', desc: '发放额度 / 会员有效期', from: 'PAID' },
+  { key: 'CLOSED', title: '已关闭', desc: '超时未支付或用户取消，未产生支付流水', from: 'PAYING', branch: true }
+]
+
+const list = ref([])
+const stateDist = ref([])
+const grantTrend = ref({ days: [], grants: [], recycles: [] })
+const loading = ref(false)
+
+async function load() {
+  loading.value = true
+  try {
+    const data = await getServiceLedgerOverview()
+    list.value = data.ledgerFlows || []
+    stateDist.value = data.stateDist || []
+    grantTrend.value = data.grantTrend || { days: [], grants: [], recycles: [] }
+  } catch (err) {
+    ElMessage.error(err.message || '权益流水加载失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
 const typeFilter = ref('全部')
 
 /* 状态机按 from（真实前驱）拆成主链与分支：
@@ -19,7 +41,7 @@ const typeFilter = ref('全部')
 const mainPath = computed(() => stateMachine.filter((step) => !step.branch))
 const branchPath = computed(() => stateMachine.filter((step) => step.branch))
 
-const typeOptions = ['全部', '权益入账', '权益冻结', '权益回收', '订单关闭']
+const typeOptions = computed(() => ['全部', ...new Set(list.value.map((item) => item.type).filter(Boolean))])
 
 const filtered = computed(() =>
   list.value.filter((item) => typeFilter.value === '全部' || item.type === typeFilter.value)
@@ -34,20 +56,13 @@ const stateDistOption = computed(() => ({
       type: 'pie',
       radius: ['52%', '76%'],
       center: ['36%', '50%'],
-      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 6 },
+      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 0 },
       label: { show: false },
       emphasis: { scale: true, label: { show: true, formatter: '{b}\n{d}%', fontSize: 12, color: '#2F3E3D' } },
-      data: stateDist
+      data: stateDist.value
     }
   ]
 }))
-
-const grantTrend = computed(() => {
-  const days = lastDays(14)
-  const grants = wave(14, 96, 34, 3.1)
-  const recycles = wave(14, 14, 10, 4.4)
-  return { days, grants, recycles }
-})
 
 const grantOption = computed(() => ({
   color: PALETTE,
@@ -86,7 +101,7 @@ function statusType(status) {
 </script>
 
 <template>
-  <div class="ap-page">
+  <div v-loading="loading" class="ap-page">
     <PageHeader
       title="支付与权益流水"
       feature="F-SRV-04 / 05"
@@ -94,7 +109,7 @@ function statusType(status) {
       :tags="['只读视图', '状态机', '权益账单']"
     >
       <template #actions>
-        <el-button @click="ElMessage.info('演示 Demo：账单流水由 F-SRV-05 权益入账与账单服务写入')">
+        <el-button @click="ElMessage.info('数据来自 app_order / app_quota_flow，只读展示')">
           <el-icon><InfoFilled /></el-icon>
           <span style="margin-left: 6px">口径说明</span>
         </el-button>
@@ -158,7 +173,7 @@ function statusType(status) {
       <div class="ap-card">
         <div class="ap-card__head">
           <div class="ap-card__title">订单状态分布</div>
-          <span class="ap-muted">近 30 天</span>
+          <span class="ap-muted">MySQL 全量订单</span>
         </div>
         <div class="ap-card__body">
           <ChartBox :option="stateDistOption" :height="286" />
@@ -229,7 +244,7 @@ function statusType(status) {
   min-width: 150px;
   padding: 14px 16px;
   border: 1px solid var(--c-border);
-  border-radius: 14px;
+  border-radius: 0;
   background: linear-gradient(160deg, #f7fbfa, #ffffff);
   transition: all 0.25s ease;
 }

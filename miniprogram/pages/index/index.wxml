@@ -39,7 +39,7 @@
   <!-- 隐私模式状态（F-ACC-03） -->
   <view class="card privacy" bindtap="goPrivacy">
     <view class="row grow">
-      <view class="cell__icon">🔒</view>
+      <view class="cell__icon"></view>
       <view class="grow">
         <view class="privacy__title">
           {{privacy.localMode ? '本地隐私模式已开启' : '本地隐私模式已关闭'}}
@@ -65,7 +65,18 @@
         data-id="{{item.id}}"
         bindtap="useTemplate"
       >
-        <view class="tpl__cover" style="background: linear-gradient(140deg, {{item.bg.from}}, {{item.bg.to}})">
+        <view class="tpl__cover">
+          <image
+            wx:if="{{item.bg.type === 'image'}}"
+            class="tpl__cover-img"
+            src="{{item.bg.src}}"
+            mode="aspectFill"
+          ></image>
+          <view
+            wx:else
+            class="tpl__cover-img"
+            style="background: linear-gradient(140deg, {{item.bg.from}}, {{item.bg.to}})"
+          ></view>
           <text class="tpl__light">{{item.light}}</text>
         </view>
         <view class="tpl__name">{{item.name}}</view>
@@ -112,3 +123,12 @@
     <text>还没有导出记录，去拍一张试试</text>
   </view>
 </view>
+
+<photo-dialog
+  show="{{photoPrompt.show}}"
+  title="{{photoPrompt.title}}"
+  content="{{photoPrompt.content}}"
+  bind:close="closePhotoPrompt"
+  bind:album="promptAlbum"
+  bind:camera="promptCamera"
+/>

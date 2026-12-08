@@ -5,6 +5,7 @@ const api = require('../../utils/request')
 /** 协议版本号：与后端 app.user.default-agreement-version 保持一致 */
 const AGREEMENT_VERSION = 'V3.4'
 const DEVICE_KEY = 'ap_device_id'
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /**
  * 设备标识：随机生成、本机留存，仅用于协议存证与风控。
@@ -25,7 +26,7 @@ function deviceId() {
 
 Page({
   data: {
-    phone: '',
+    email: '',
     code: '',
     agreed: false,
     counting: 0,
@@ -63,8 +64,8 @@ Page({
     }, 1000)
   },
 
-  onPhone(e) {
-    this.setData({ phone: e.detail.value.replace(/\D/g, '').slice(0, 11) })
+  onEmail(e) {
+    this.setData({ email: e.detail.value.replace(/\s/g, '').slice(0, 64) })
   },
 
   onCode(e) {
@@ -83,16 +84,16 @@ Page({
     wx.navigateTo({ url: '/pages/agreement/index?type=' + (e.currentTarget.dataset.type || 'portrait') })
   },
 
-  /* ---------------- F-ACC-01 获取验证码（服务端下发：5 分钟有效 / 60 秒频控 / 单日上限） ---------------- */
+  /* ---------------- F-ACC-01 获取邮箱验证码（10 分钟有效 / 60 秒频控 / 单日上限） ---------------- */
   sendCode() {
     if (this.data.counting > 0 || this.data.sending) return
-    if (!/^1[3-9]\d{9}$/.test(this.data.phone)) {
-      wx.showToast({ title: '请输入正确的 11 位手机号', icon: 'none' })
+    if (!EMAIL_RE.test(this.data.email)) {
+      wx.showToast({ title: '请输入正确的邮箱地址', icon: 'none' })
       return
     }
     this.setData({ sending: true })
     api
-      .sendLoginCode(this.data.phone)
+      .sendEmailLoginCode(this.data.email)
       .then((data) => {
         this.setData({ sending: false })
         this.startCountdown((data && data.resendAfterSeconds) || 60)
@@ -101,7 +102,7 @@ Page({
           this.setData({ code: data.devCode })
           wx.showToast({ title: '开发模式验证码 ' + data.devCode, icon: 'none' })
         } else {
-          wx.showToast({ title: '验证码已发送', icon: 'success' })
+          wx.showToast({ title: '验证码已发送，请查收邮箱', icon: 'success' })
         }
       })
       .catch((err) => {
@@ -110,15 +111,15 @@ Page({
       })
   },
 
-  /* ---------------- F-ACC-01 / F-ACC-02 登录（未注册自动注册）+ 协议存证 ---------------- */
+  /* ---------------- F-ACC-01 / F-ACC-02 邮箱登录（未注册自动注册）+ 协议存证 ---------------- */
   login() {
-    const phone = this.data.phone
-    if (!/^1[3-9]\d{9}$/.test(phone)) {
-      wx.showToast({ title: '请输入正确的 11 位手机号', icon: 'none' })
+    const email = this.data.email
+    if (!EMAIL_RE.test(email)) {
+      wx.showToast({ title: '请输入正确的邮箱地址', icon: 'none' })
       return
     }
-    if (!/^\d{4,6}$/.test(this.data.code)) {
-      wx.showToast({ title: '请输入收到的验证码', icon: 'none' })
+    if (!/^\d{6}$/.test(this.data.code)) {
+      wx.showToast({ title: '请输入 6 位验证码', icon: 'none' })
       return
     }
     if (!this.data.agreed) {
@@ -129,8 +130,8 @@ Page({
 
     this.setData({ logging: true })
     api
-      .login({
-        phone: phone,
+      .loginByEmail({
+        email: email,
         code: this.data.code,
         deviceId: deviceId(),
         registerSource: 'MINIPROGRAM',

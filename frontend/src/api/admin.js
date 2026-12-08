@@ -62,3 +62,45 @@ export function listLoginLogs(limit = 50) {
 export function listOperationLogs(limit = 50) {
   return request({ url: '/admin/audit/operation-logs', method: 'get', params: { limit } })
 }
+
+/* ---------------- 管理端只读数据（MySQL → 页面） ---------------- */
+
+export function getDashboardOverview() {
+  return request({ url: '/admin/dashboard/overview', method: 'get' })
+}
+
+export function getTemplatesOverview() {
+  return request({ url: '/admin/templates', method: 'get' })
+}
+
+export function getUsersOverview() {
+  return request({ url: '/admin/users', method: 'get' })
+}
+
+export function getUserQuotaFlows(userId) {
+  return request({ url: `/admin/users/${userId}/quota-flows`, method: 'get' })
+}
+
+export function getMemberPlansOverview() {
+  return request({ url: '/admin/member/plans', method: 'get' })
+}
+
+export function getMemberOrdersOverview() {
+  return request({ url: '/admin/member/orders', method: 'get' })
+}
+
+export function getMemberRefundsOverview() {
+  return request({ url: '/admin/member/refunds', method: 'get' })
+}
+
+export function getCloudTasksOverview() {
+  return request({ url: '/admin/cloud-tasks', method: 'get' })
+}
+
+export function getServiceLedgerOverview() {
+  return request({ url: '/admin/service-ledger', method: 'get' })
+}
+
+export function getNotificationsSummary() {
+  return request({ url: '/admin/notifications/summary', method: 'get' })
+}

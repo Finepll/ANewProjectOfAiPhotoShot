@@ -105,7 +105,7 @@ const resultOption = computed(() => ({
       type: 'pie',
       radius: ['52%', '76%'],
       center: ['36%', '50%'],
-      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 6 },
+      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 0 },
       label: { show: false },
       emphasis: { scale: true, label: { show: true, formatter: '{b}\n{c} 次', fontSize: 12, color: '#2F3E3D' } },
       data: [

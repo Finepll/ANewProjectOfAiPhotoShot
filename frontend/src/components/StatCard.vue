@@ -106,7 +106,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
   flex: none;
   width: 42px;
   height: 42px;
-  border-radius: 12px;
+  border-radius: 0;
   display: grid;
   place-items: center;
   color: #fff;
