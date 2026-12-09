@@ -6,7 +6,7 @@
 .stage-wrap {
   position: relative;
   margin-top: 8rpx;
-  border-radius: 28rpx;
+  border-radius: 0;
   overflow: hidden;
   background: var(--c-blue-soft);
   box-shadow: var(--shadow);
@@ -44,7 +44,7 @@
 
 .chip {
   padding: 10rpx 24rpx;
-  border-radius: 999rpx;
+    border-radius: 0;
   background: var(--c-tan-soft);
   font-size: 24rpx;
   color: var(--c-ink-2);
@@ -64,7 +64,7 @@
   margin-top: 20rpx;
   height: 76rpx;
   padding: 0 26rpx;
-  border-radius: 999rpx;
+  border-radius: 0;
   background: var(--c-blue-soft);
   font-size: 27rpx;
 }
@@ -91,7 +91,7 @@
 .spec__box {
   height: 108rpx;
   margin: 0 auto 14rpx;
-  border-radius: 8rpx;
+  border-radius: 0;
   border: 2rpx solid var(--c-tan);
   background: linear-gradient(160deg, var(--c-blue-soft), rgba(167, 154, 138, 0.2));
 }

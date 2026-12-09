@@ -1,15 +1,13 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '../stores/auth'
-import { usePolicyStore } from '../stores/policy'
 import { demoMeta } from '../mock'
 
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
-const policy = usePolicyStore()
 
 const formRef = ref(null)
 const loading = ref(false)
@@ -18,6 +16,13 @@ const remember = ref(true)
 const form = reactive({
   account: '',
   password: ''
+})
+
+/** 首次登录 / 被重置密码后的强制改密弹窗（F-ADM-03 分配制账号） */
+const pwdDialog = reactive({
+  visible: false,
+  loading: false,
+  form: { oldPassword: '', newPassword: '', confirmPassword: '' }
 })
 
 const rules = {
@@ -31,18 +36,10 @@ const rules = {
   ]
 }
 
-/* 演示账号的唯一来源是 auth store 里那份账号表：原先这里把账号和密码又抄了一遍
-   （admin/admin123、ops/ops123），auth store 里换密码或加账号，这排提示条不动——
-   点一下「自动填入」，填进去的就是过期的密码。tone 只管配色，不是账号数据，留在本页。 */
-const DEMO_TONES = { super: 'accent', ops: 'primary' }
-const demoAccounts = computed(() =>
-  auth.accounts.map((item) => ({
-    account: item.account,
-    password: item.password,
-    label: item.info.role,
-    tone: DEMO_TONES[item.info.roleKey] || 'primary'
-  }))
-)
+const demoAccounts = [
+  { account: 'admin', password: 'admin123', label: '超级管理员', tone: 'accent' },
+  { account: 'ops', password: 'ops123', label: '运营专员', tone: 'primary' }
+]
 
 /* 「记住账号」原先只是个没有任何行为的开关：勾不勾都一样，刷新回来还是空的。
    它只记账号、不记密码——密码落盘是另一个量级的安全问题，演示环境也不该开这个头。 */
@@ -72,17 +69,60 @@ async function submit() {
   }
   loading.value = true
   try {
-    const admin = await auth.login({ account: form.account, password: form.password })
-    if (remember.value) localStorage.setItem(REMEMBER_KEY, admin.account)
+    const res = await auth.login({ username: form.account, password: form.password })
+    if (remember.value) localStorage.setItem(REMEMBER_KEY, res.admin.account)
     else localStorage.removeItem(REMEMBER_KEY)
-    ElMessage.success(`欢迎回来，${admin.name}`)
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/dashboard'
-    router.push(redirect)
+    if (res.mustChangePassword) {
+      // 分配制账号：初始密码由超管发出，首次登录必须改密
+      ElMessage.warning('首次登录需要先修改初始密码')
+      pwdDialog.form.oldPassword = form.password
+      pwdDialog.visible = true
+      return
+    }
+    ElMessage.success(`欢迎回来，${res.admin.name}`)
+    goHome()
   } catch (err) {
     ElMessage.error(err.message || '登录失败，请稍后重试')
   } finally {
     loading.value = false
   }
+}
+
+function goHome() {
+  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/dashboard'
+  router.push(redirect)
+}
+
+async function submitPwd() {
+  if (!pwdDialog.form.oldPassword || !pwdDialog.form.newPassword) {
+    ElMessage.warning('请填写原密码与新密码')
+    return
+  }
+  if (pwdDialog.form.newPassword !== pwdDialog.form.confirmPassword) {
+    ElMessage.warning('两次输入的新密码不一致')
+    return
+  }
+  pwdDialog.loading = true
+  try {
+    await auth.changePassword({
+      oldPassword: pwdDialog.form.oldPassword,
+      newPassword: pwdDialog.form.newPassword
+    })
+    ElMessage.success('密码已更新，请用新密码重新登录')
+    pwdDialog.visible = false
+    auth.logout()
+  } catch (err) {
+    ElMessage.error(err.message || '修改密码失败')
+  } finally {
+    pwdDialog.loading = false
+  }
+}
+
+/** 暂不改密：退出登录，避免带着初始密码进入后台 */
+function cancelPwd() {
+  pwdDialog.visible = false
+  auth.logout()
+  ElMessage.info('已退出登录，请修改初始密码后再进入后台')
 }
 </script>
 
@@ -204,11 +244,45 @@ async function submit() {
           </div>
           <p class="login-card__tip">
             <el-icon :size="12"><InfoFilled /></el-icon>
-            演示 Demo 未连接后端，账号校验在本地完成；失败 {{ policy.maxFail }} 次将锁定 {{ policy.lockMinutes }} 分钟（仅正式环境生效）
+            账号校验由后端完成（BCrypt + JWT）：连续失败 5 次锁定 30 分钟，登录行为全程留痕，可在「操作审计」中查看
           </p>
         </div>
       </div>
     </section>
+
+    <!-- 首次登录强制改密（分配制账号，F-ADM-03） -->
+    <el-dialog
+      v-model="pwdDialog.visible"
+      title="首次登录 · 修改初始密码"
+      width="420px"
+      :close-on-click-modal="false"
+      :show-close="false"
+    >
+      <el-alert
+        type="warning"
+        show-icon
+        :closable="false"
+        title="账号由超级管理员分配，首次登录必须设置新密码后才能使用后台功能"
+        style="margin-bottom: 14px"
+      />
+      <el-form label-position="top">
+        <el-form-item label="原密码（收到的初始密码）">
+          <el-input v-model="pwdDialog.form.oldPassword" type="password" show-password />
+        </el-form-item>
+        <el-form-item label="新密码（8~32 位，需包含字母与数字）">
+          <el-input v-model="pwdDialog.form.newPassword" type="password" show-password />
+        </el-form-item>
+        <el-form-item label="确认新密码">
+          <el-input v-model="pwdDialog.form.confirmPassword" type="password" show-password />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="cancelPwd">暂不改密并退出</el-button>
+        <el-button type="primary" :loading="pwdDialog.loading" @click="submitPwd">
+          提交并重新登录
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -305,7 +379,7 @@ async function submit() {
 .brand__mark {
   width: 52px;
   height: 52px;
-  border-radius: 16px;
+  border-radius: 0;
   display: grid;
   place-items: center;
   color: #fff;
@@ -344,7 +418,7 @@ async function submit() {
   color: var(--c-text-sub);
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 14px;
+  border-radius: 0;
   padding: 12px 16px;
   box-shadow: var(--sh-1);
   transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
@@ -380,7 +454,7 @@ async function submit() {
   max-width: 420px;
   background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 22px;
+  border-radius: 0;
   padding: 32px 32px 26px;
   box-shadow: 0 30px 60px -32px rgba(47, 62, 61, 0.5);
   backdrop-filter: blur(10px);
@@ -463,7 +537,7 @@ async function submit() {
   align-items: center;
   gap: 6px;
   padding: 9px 12px;
-  border-radius: 12px;
+  border-radius: 0;
   border: 1px solid var(--c-border);
   background: #fff;
   cursor: pointer;

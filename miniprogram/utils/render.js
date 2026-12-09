@@ -4,13 +4,9 @@
  *      演示环境用「椭圆羽化遮罩 + 人脸回贴」近似，接口保持一致，后续换成模型输出即可。
  */
 
-/** 在 canvas 上加载图片 */
-function loadImage(canvas, src) {
+/** 创建 canvas 图片对象 */
+function createCanvasImage(canvas, src) {
   return new Promise((resolve, reject) => {
-    if (!src) {
-      reject(new Error('缺少图片路径'))
-      return
-    }
     const image = canvas.createImage()
     image.onload = () => resolve(image)
     image.onerror = () => reject(new Error('图片加载失败'))
@@ -18,9 +14,35 @@ function loadImage(canvas, src) {
   })
 }
 
-/** 画背景：纯色或线性渐变 */
-function drawBackground(ctx, width, height, bg) {
+/** 在 canvas 上加载图片；代码包绝对路径先换成 wx.getImageInfo 可识别的本地路径 */
+function loadImage(canvas, src) {
+  if (!src) return Promise.reject(new Error('缺少图片路径'))
+  if (src.charAt(0) !== '/' || typeof wx === 'undefined' || typeof wx.getImageInfo !== 'function') {
+    return createCanvasImage(canvas, src)
+  }
+  return new Promise((resolve, reject) => {
+    wx.getImageInfo({
+      src,
+      success: (res) => {
+        createCanvasImage(canvas, res.path || src).then(resolve).catch(reject)
+      },
+      fail: () => {
+        createCanvasImage(canvas, src).then(resolve).catch(reject)
+      }
+    })
+  })
+}
+
+/** 画背景：图片 cover 裁切，或纯色 / 线性渐变兜底 */
+function drawBackground(ctx, width, height, bg, image) {
   if (!bg) return
+  if (bg.type === 'image' && image) {
+    const scale = Math.max(width / image.width, height / image.height)
+    const drawW = image.width * scale
+    const drawH = image.height * scale
+    ctx.drawImage(image, (width - drawW) / 2, (height - drawH) / 2, drawW, drawH)
+    return
+  }
   if (bg.type === 'solid') {
     ctx.fillStyle = bg.color || '#FCF7DF'
   } else {
@@ -121,17 +143,24 @@ function applyTheme(ctx, canvas, width, height, theme) {
 }
 
 /** 贴纸与文字（F-EDT-01），位置为 0~1 相对坐标 */
-function drawStickers(ctx, width, height, stickers) {
+function drawStickers(ctx, width, height, stickers, images) {
   if (!stickers || !stickers.length) return
   stickers.forEach((item) => {
-    const size = item.size ? (item.size / 400) * width : width * 0.13
+    const image = item.image ? images && images[item.image] : null
     ctx.save()
     ctx.globalAlpha = item.hidden ? 0 : 1
-    ctx.font = `${size}px sans-serif`
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#3E3630'
-    ctx.fillText(item.text, item.x * width, item.y * height)
+    if (image) {
+      const drawW = width * (item.scale || 0.16)
+      const drawH = drawW * (image.height / image.width || 1)
+      ctx.drawImage(image, item.x * width - drawW / 2, item.y * height - drawH / 2, drawW, drawH)
+    } else if (item.text) {
+      const size = item.size ? (item.size / 400) * width : width * 0.13
+      ctx.font = `${size}px sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillStyle = '#3E3630'
+      ctx.fillText(item.text, item.x * width, item.y * height)
+    }
     ctx.restore()
   })
 }
@@ -158,7 +187,7 @@ function computeCrop(imageWidth, imageHeight, targetRatio, zoom, headOffset) {
 function compose(canvas, ctx, width, height, payload) {
   const data = payload || {}
   ctx.clearRect(0, 0, width, height)
-  drawBackground(ctx, width, height, data.background)
+  drawBackground(ctx, width, height, data.background, data.backgroundImage)
   if (data.blur) drawBackgroundBlur(ctx, width, height, data.background, data.blur)
   if (data.image) {
     drawPerson(ctx, canvas, data.image, width, height, {

@@ -5,7 +5,7 @@ const CATEGORIES = [
   { key: 'studio', name: '影棚背景', count: mock.STUDIO_TEMPLATES.length },
   { key: 'spec', name: '证件照规格', count: mock.ID_SPECS.length },
   { key: 'theme', name: '主题风格包', count: mock.THEME_PACKS.length },
-  { key: 'sticker', name: '贴纸素材', count: mock.STICKERS.length }
+  { key: 'sticker', name: '图像贴纸', count: mock.STICKERS.length }
 ]
 
 Page({
@@ -16,17 +16,19 @@ Page({
     specs: mock.ID_SPECS,
     themes: mock.THEME_PACKS,
     stickers: mock.STICKERS,
-    stickerPacks: ['全部'],
-    activePack: '全部',
-    visibleStickers: mock.STICKERS
+    stickerPacks: ['图像贴纸'],
+    activePack: '图像贴纸',
+    visibleStickers: mock.STICKERS,
+    photoPrompt: { show: false, target: '', id: '', title: '', content: '' }
   },
 
   onLoad() {
-    const packs = ['全部']
+    const packs = []
     mock.STICKERS.forEach((item) => {
       if (packs.indexOf(item.pack) === -1) packs.push(item.pack)
     })
-    this.setData({ stickerPacks: packs })
+    if (!packs.length) packs.push('图像贴纸')
+    this.setData({ stickerPacks: packs, activePack: packs[0] })
   },
 
   onShow() {
@@ -47,33 +49,67 @@ Page({
     })
   },
 
+  noop() {},
+
+  /** 需要人像照时用自定义提示层，支持点空白处关闭 */
+  openPhotoPrompt(target, item) {
+    const isStudio = target === 'studio'
+    this.setData({
+      photoPrompt: {
+        show: true,
+        target,
+        id: item.id,
+        title: isStudio ? '还差一张人像照' : `已选择「${item.name}」`,
+        content: isStudio
+          ? '影棚模板需要先有你的照片：可以直接拍摄，也可以从相册导入。'
+          : '证件照需要一张正面人像：建议现场拍摄，光线更均匀。'
+      }
+    })
+  },
+
+  closePhotoPrompt() {
+    const target = this.data.photoPrompt.target
+    if (target === 'studio') app.globalData.activeTemplate = null
+    if (target === 'spec') app.globalData.activeSpec = null
+    this.setData({ photoPrompt: { show: false, target: '', id: '', title: '', content: '' } })
+  },
+
+  promptCamera() {
+    this.setData({ 'photoPrompt.show': false })
+    wx.switchTab({ url: '/pages/camera/index' })
+  },
+
+  promptAlbum() {
+    const prompt = this.data.photoPrompt
+    this.setData({ 'photoPrompt.show': false })
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['image'],
+      sourceType: ['album'],
+      success: (choose) => {
+        app.globalData.sourcePhoto = choose.tempFiles[0].tempFilePath
+        app.globalData.sourceFrom = 'album'
+        if (prompt.target === 'studio') {
+          wx.navigateTo({ url: `/pages/editor/index?templateId=${prompt.id}` })
+        } else {
+          wx.navigateTo({ url: '/pages/idphoto/index' })
+        }
+      },
+      fail: () => {
+        if (prompt.target === 'studio') app.globalData.activeTemplate = null
+        else app.globalData.activeSpec = null
+      }
+    })
+  },
+
   /** F-STU-01 一键套用 */
   useStudio(e) {
     if (!app.ensureAgreement()) return
     const template = this.data.studios.find((item) => item.id === e.currentTarget.dataset.id)
     app.globalData.activeTemplate = template
+    app.globalData.activeSpec = null
     if (!app.globalData.sourcePhoto) {
-      wx.showModal({
-        title: '还差一张人像照',
-        content: '影棚模板需要先有你的照片：可以直接拍摄，也可以从相册导入。',
-        confirmText: '去拍摄',
-        cancelText: '相册导入',
-        success: (res) => {
-          if (res.confirm) wx.switchTab({ url: '/pages/camera/index' })
-          else {
-            wx.chooseMedia({
-              count: 1,
-              mediaType: ['image'],
-              sourceType: ['album'],
-              success: (choose) => {
-                app.globalData.sourcePhoto = choose.tempFiles[0].tempFilePath
-                app.globalData.sourceFrom = 'album'
-                wx.navigateTo({ url: `/pages/editor/index?templateId=${template.id}` })
-              }
-            })
-          }
-        }
-      })
+      this.openPhotoPrompt('studio', template)
       return
     }
     wx.navigateTo({ url: `/pages/editor/index?templateId=${template.id}` })
@@ -84,28 +120,9 @@ Page({
     if (!app.ensureAgreement()) return
     const spec = this.data.specs.find((item) => item.id === e.currentTarget.dataset.id)
     app.globalData.activeSpec = spec
+    app.globalData.activeTemplate = null
     if (!app.globalData.sourcePhoto) {
-      wx.showModal({
-        title: `已选择「${spec.name}」`,
-        content: '证件照需要一张正面人像：建议现场拍摄，光线更均匀。',
-        confirmText: '去拍摄',
-        cancelText: '相册导入',
-        success: (res) => {
-          if (res.confirm) wx.switchTab({ url: '/pages/camera/index' })
-          else {
-            wx.chooseMedia({
-              count: 1,
-              mediaType: ['image'],
-              sourceType: ['album'],
-              success: (choose) => {
-                app.globalData.sourcePhoto = choose.tempFiles[0].tempFilePath
-                app.globalData.sourceFrom = 'album'
-                wx.navigateTo({ url: '/pages/idphoto/index' })
-              }
-            })
-          }
-        }
-      })
+      this.openPhotoPrompt('spec', spec)
       return
     }
     wx.navigateTo({ url: '/pages/idphoto/index' })
@@ -126,8 +143,8 @@ Page({
   tapSticker(e) {
     const sticker = this.data.visibleStickers.find((item) => item.id === e.currentTarget.dataset.id)
     wx.showModal({
-      title: `贴纸「${sticker.text}」`,
-      content: '贴纸可在编辑器里添加、拖动和删除。是否立刻进入编辑器？',
+      title: `图像贴纸「${sticker.name}」`,
+      content: '图像贴纸可在编辑器里添加、拖动和删除。是否立刻进入编辑器？',
       confirmText: '进入编辑器',
       success: (res) => {
         if (res.confirm) {

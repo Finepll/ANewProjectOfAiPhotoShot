@@ -13,7 +13,7 @@
 .brand__logo {
   width: 140rpx;
   height: 140rpx;
-  border-radius: 44rpx;
+  border-radius: 0;
   background: linear-gradient(150deg, var(--c-blue), var(--c-tan));
   color: var(--c-cream);
   font-size: 62rpx;
@@ -37,7 +37,7 @@
 .send {
   flex: none;
   padding: 14rpx 26rpx;
-  border-radius: 999rpx;
+  border-radius: 0;
   background: var(--c-ink);
   color: var(--c-cream);
   font-size: 24rpx;
@@ -59,7 +59,7 @@
 .checkbox {
   width: 44rpx;
   height: 44rpx;
-  border-radius: 12rpx;
+  border-radius: 0;
   border: 2rpx solid var(--c-tan);
   display: flex;
   align-items: center;

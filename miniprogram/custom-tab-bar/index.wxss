@@ -6,7 +6,7 @@
   z-index: 80;
   display: flex;
   align-items: flex-end;
-  height: calc(112rpx + env(safe-area-inset-bottom));
+  height: calc(96rpx + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: #fcf7df;
   border-top: 2rpx solid rgba(167, 154, 138, 0.28);
@@ -19,8 +19,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6rpx;
-  height: 112rpx;
+  gap: 4rpx;
+  height: 96rpx;
   transition: transform 0.18s ease;
 }
 
@@ -71,7 +71,7 @@
   width: 40rpx;
   height: 28rpx;
   border: 3rpx solid;
-  border-radius: 10rpx;
+  border-radius: 0;
 }
 
 .icon--studio .p2 {
@@ -90,7 +90,7 @@
   width: 38rpx;
   height: 13rpx;
   border: 3rpx solid;
-  border-radius: 6rpx;
+  border-radius: 0;
 }
 
 .icon--tpl .p2 {
@@ -99,7 +99,7 @@
   width: 24rpx;
   height: 13rpx;
   border: 3rpx solid;
-  border-radius: 6rpx;
+  border-radius: 0;
 }
 
 /* 作品：相框 */
@@ -109,7 +109,7 @@
   width: 36rpx;
   height: 34rpx;
   border: 3rpx solid;
-  border-radius: 9rpx;
+  border-radius: 0;
 }
 
 .icon--works .p2 {
@@ -138,14 +138,14 @@
   height: 17rpx;
   border: 3rpx solid;
   border-bottom: none;
-  border-radius: 18rpx 18rpx 0 0;
+  border-radius: 0;
 }
 
 /* ---------------- 中央快门 ---------------- */
 .shutter {
-  width: 92rpx;
-  height: 92rpx;
-  margin-top: -30rpx;
+  width: 84rpx;
+  height: 84rpx;
+  margin-top: -26rpx;
   border-radius: 50%;
   background: #c7d3db;
   display: flex;
@@ -165,8 +165,8 @@
 }
 
 .shutter__ring {
-  width: 52rpx;
-  height: 52rpx;
+  width: 46rpx;
+  height: 46rpx;
   border-radius: 50%;
   border: 4rpx solid #fffdf5;
 }

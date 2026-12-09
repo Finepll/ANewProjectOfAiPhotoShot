@@ -30,9 +30,7 @@ App({
   },
 
   refreshGlobal() {
-    const stored = store.getUser()
-    // 改版前的手机号账号没有 email 字段，按未登录处理，否则各页面会各自判一次。
-    const user = stored && stored.email ? stored : null
+    const user = store.getUser()
     const agreements = store.getAgreements()
     const privacy = store.getPrivacy()
     const member = store.getMember()
@@ -46,7 +44,8 @@ App({
   /** 需要登录态的页面在 onShow 里调用，未登录返回 false */
   ensureLogin(silent) {
     this.refreshGlobal()
-    const logged = !!this.globalData.user
+    // 登录态以令牌为准：邮箱明文不落本机，只保留掩码用于展示
+    const logged = !!store.getToken() && !!this.globalData.user
     if (!logged && !silent) {
       wx.navigateTo({ url: '/pages/login/index' })
     }

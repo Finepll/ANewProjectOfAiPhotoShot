@@ -188,7 +188,13 @@ Page({
           return
         }
         const canvas = res[0].node
-        const dpr = wx.getSystemInfoSync().pixelRatio || 2
+        let winInfo = null
+        try {
+          winInfo = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
+        } catch (e) {
+          winInfo = null
+        }
+        const dpr = (winInfo && winInfo.pixelRatio) || 2
         canvas.width = res[0].width * dpr
         canvas.height = res[0].height * dpr
         const ctx = canvas.getContext('2d')

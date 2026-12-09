@@ -1,4 +1,4 @@
-import { request } from "./request"
+const { request } = require('./request')
 
 // 上报日志到后端
 async function reportLog(type, msg, extra = {}) {
@@ -20,12 +20,14 @@ async function reportLog(type, msg, extra = {}) {
 }
 
 // 普通信息日志
-export function logInfo(msg, extra) {
+function logInfo(msg, extra) {
   console.log("[MINI-INFO]", msg)
   reportLog("info", msg, extra)
 }
 // 错误日志
-export function logError(msg, extra) {
+function logError(msg, extra) {
   console.error("[MINI-ERROR]", msg)
   reportLog("error", msg, extra)
 }
+
+module.exports = { logInfo, logError }

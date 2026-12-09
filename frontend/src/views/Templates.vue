@@ -1,10 +1,11 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import ChartBox from '../components/ChartBox.vue'
 import { confirmHighRisk, skippedHint } from '../utils/confirm'
-import { templates, templateCategories, idSpecs, stickers, themePacks, nextId, todayStamp, appendAudit } from '../mock'
+import { nextId, todayStamp, appendAudit } from '../mock'
+import { getTemplatesOverview } from '../api/admin'
 import { usePolicyStore } from '../stores/policy'
 import { useAuthStore } from '../stores/auth'
 
@@ -17,14 +18,36 @@ import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, barGra
 const activeTab = ref('bg')
 const view = ref('card')
 
-const list = ref(templates.map((item) => ({ ...item })))
+const list = ref([])
+const templateCategories = ref(['全部'])
 const keyword = ref('')
 const category = ref('全部')
 const onlyOffline = ref(false)
 
-const specList = ref(idSpecs.map((item) => ({ ...item })))
-const stickerList = ref(stickers.map((item) => ({ ...item })))
-const themeList = ref(themePacks.map((item) => ({ ...item })))
+const specList = ref([])
+const stickerList = ref([])
+const themeList = ref([])
+const specStatus = ref([])
+const loading = ref(false)
+
+async function load() {
+  loading.value = true
+  try {
+    const data = await getTemplatesOverview()
+    list.value = data.templates || []
+    templateCategories.value = data.templateCategories || ['全部']
+    specList.value = data.idSpecs || []
+    stickerList.value = data.stickers || []
+    themeList.value = data.themePacks || []
+    specStatus.value = data.specStatus || []
+  } catch (err) {
+    ElMessage.error(err.message || '模板数据加载失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
 
 const filtered = computed(() =>
   list.value.filter((item) => {
@@ -201,16 +224,16 @@ const SIZE_BUDGET = 15
    同一屏两套数据的矛盾就在这里。 */
 const sizeOption = computed(() => ({
   tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },
-  legend: { ...legendBase, top: 0, right: 6, data: ['风格包体积', '端侧预算上限'] },
+  legend: { ...legendBase, top: 0, right: 6, data: ['模型包体积', '端侧预算上限'] },
   grid: { ...gridBase, top: 40, left: 4, right: 12 },
   xAxis: { ...catAxis, data: themeList.value.map((item) => item.name), axisLabel: { color: C_SUB, fontSize: 10, interval: 0, rotate: 24 } },
   yAxis: { ...valAxis, name: 'MB', nameTextStyle: { color: C_SUB, fontSize: 11 } },
   series: [
     {
-      name: '风格包体积',
+      name: '模型包体积',
       type: 'bar',
       barWidth: 20,
-      itemStyle: { borderRadius: [8, 8, 0, 0], color: barGradient('#99B6B4') },
+      itemStyle: { borderRadius: [0, 0, 0, 0], color: barGradient('#99B6B4') },
       data: themeList.value.map((item) => item.size)
     },
     {
@@ -226,22 +249,16 @@ const sizeOption = computed(() => ({
 
 const specUsageOption = computed(() => ({
   color: PALETTE,
-  tooltip: { ...tooltip, trigger: 'item', formatter: '{b}<br/>{c} 个模板引用' },
+  tooltip: { ...tooltip, trigger: 'item', formatter: '{b}<br/>{c} 个规格' },
   legend: { ...legendBase, bottom: 0, left: 'center' },
   series: [
     {
       type: 'pie',
       radius: ['46%', '72%'],
       center: ['50%', '44%'],
-      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 6 },
+      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 0 },
       label: { color: C_SUB, fontSize: 11, formatter: '{b}\n{d}%' },
-      data: [
-        { name: '一寸', value: 18 },
-        { name: '二寸', value: 14 },
-        { name: '小一寸', value: 6 },
-        { name: '大一寸', value: 9 },
-        { name: '小二寸', value: 5 }
-      ]
+      data: specStatus.value
     }
   ]
 }))
@@ -252,7 +269,7 @@ const specUsageOption = computed(() => ({
     <PageHeader
       title="模板与素材"
       feature="F-ADM-01"
-      desc="背景模板、证件照规格库、贴纸素材库、主题风格包统一维护；未登记版权来源的素材禁止上架，素材体积需标注以便端侧下发。"
+      desc="背景模板、证件照规格库、图像贴纸库、端侧模型包统一维护；未登记版权来源的素材禁止上架，素材体积需标注以便端侧下发。"
       :tags="['版权来源登记', '上下架', '体积标注']"
     >
       <template #actions>
@@ -425,8 +442,8 @@ const specUsageOption = computed(() => ({
 
           <div class="ap-card">
             <div class="ap-card__head">
-              <div class="ap-card__title">规格引用分布</div>
-              <span class="ap-muted">证件照导出规格占比</span>
+              <div class="ap-card__title">规格启用状态</div>
+              <span class="ap-muted">来自 app_id_spec.status</span>
             </div>
             <div class="ap-card__body">
               <ChartBox :option="specUsageOption" :height="300" />
@@ -438,12 +455,12 @@ const specUsageOption = computed(() => ({
         </p>
       </el-tab-pane>
 
-      <!-- ============ 贴纸素材 ============ -->
-      <el-tab-pane label="贴纸素材库" name="sticker" lazy>
+      <!-- ============ 图像贴纸 ============ -->
+      <el-tab-pane label="图像贴纸" name="sticker" lazy>
         <el-table :data="stickerList" stripe>
           <el-table-column prop="id" label="编号" width="110" />
           <el-table-column prop="name" label="素材包" min-width="140" />
-          <el-table-column prop="pack" label="所属礼包" min-width="140" />
+          <el-table-column prop="pack" label="素材分类" min-width="140" />
           <el-table-column prop="count" label="数量" width="90" />
           <el-table-column prop="size" label="体积" width="100">
             <template #default="{ row }"><span class="mono">{{ row.size }} MB</span></template>
@@ -457,13 +474,13 @@ const specUsageOption = computed(() => ({
         </el-table>
       </el-tab-pane>
 
-      <!-- ============ 主题风格包 ============ -->
-      <el-tab-pane label="主题风格包" name="theme" lazy>
+      <!-- ============ 端侧模型包 ============ -->
+      <el-tab-pane label="端侧模型包" name="theme" lazy>
         <div class="grid-2">
           <el-table :data="themeList" stripe>
             <el-table-column prop="id" label="编号" width="100" />
-            <el-table-column prop="name" label="风格包" min-width="120" />
-            <el-table-column prop="style" label="风格效果" min-width="140" />
+            <el-table-column prop="name" label="模型包" min-width="120" />
+            <el-table-column prop="style" label="能力" min-width="140" />
             <el-table-column prop="models" label="依赖模型" min-width="140" />
             <el-table-column prop="size" label="体积" width="100">
               <template #default="{ row }"><span class="mono">{{ row.size }} MB</span></template>
@@ -480,7 +497,7 @@ const specUsageOption = computed(() => ({
 
           <div class="ap-card">
             <div class="ap-card__head">
-              <div class="ap-card__title">风格包体积与端侧预算</div>
+              <div class="ap-card__title">模型包体积与端侧预算</div>
               <span class="soft-tag soft-tag--warm">端侧包内下发预算 {{ SIZE_BUDGET }} MB</span>
             </div>
             <div class="ap-card__body">
@@ -618,7 +635,7 @@ const specUsageOption = computed(() => ({
   display: inline-block;
   width: 22px;
   height: 12px;
-  border-radius: 3px;
+  border-radius: 0;
   vertical-align: middle;
 }
 
@@ -628,7 +645,7 @@ const specUsageOption = computed(() => ({
   bottom: 10px;
   font-size: 11px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 0;
   /* 这层底是半透明白压在封面渐变上，字若跟着 .tpl-card__cover 继承白 92%，
      全站对比度普查实测只有 1.42~2.01:1——浅色药丸上再压白字，等于看不见
      （渐变最亮端最低，是唯一一类像素量与声明色量双双低于 1.5:1 的文字）。
@@ -645,7 +662,7 @@ const specUsageOption = computed(() => ({
   top: 10px;
   font-size: 11px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 0;
   background: rgba(47, 62, 61, 0.35);
 }
 

@@ -1,25 +1,41 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import StatCard from '../components/StatCard.vue'
 import ChartBox from '../components/ChartBox.vue'
 import { confirmHighRisk, skippedHint } from '../utils/confirm'
-import { cloudTasks, cloudStats, cloudTrend, todayStats, appendAudit } from '../mock'
-import { useAuthStore } from '../stores/auth'
+import { getCloudTasksOverview } from '../api/admin'
 import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, areaGradient } from '../utils/chartTheme'
 
-/* 审计条目记操作人，从登录态取 */
-const auth = useAuthStore()
+const list = ref([])
+const cloudStats = ref({ todayTotal: 0, running: 0, avgCost: 0, fileDeleted: 0 })
+const cloudTrend = ref({ days: [], upload: [], cost: [] })
+const typeDist = ref([])
+const loading = ref(false)
 
-const list = ref(cloudTasks.map((item) => ({ ...item })))
+async function load() {
+  loading.value = true
+  try {
+    const data = await getCloudTasksOverview()
+    list.value = data.cloudTasks || []
+    cloudStats.value = data.cloudStats || cloudStats.value
+    cloudTrend.value = data.cloudTrend || { days: [], upload: [], cost: [] }
+    typeDist.value = data.typeDist || []
+  } catch (err) {
+    ElMessage.error(err.message || '云任务数据加载失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
 const keyword = ref('')
 const statusFilter = ref('全部')
 const typeFilter = ref('全部')
 
-/* 与 remove() 写入的状态保持一致：漏了「已删除」，删完的任务就再也筛不出来 */
-const statusOptions = ['全部', '排队中', '处理中', '成功', '失败', '已删除']
-const typeOptions = ['全部', '超分增强', '换装生成', '背景替换', '风格化']
+const statusOptions = ['全部', '排队中', '处理中', '成功', '失败', '已取消']
+const typeOptions = computed(() => ['全部', ...typeDist.value.map((item) => item.name)])
 
 const filtered = computed(() =>
   list.value.filter((item) => {
@@ -40,12 +56,10 @@ const emptyText = computed(() => {
 })
 
 const stats = computed(() => [
-  /* 占比从 todayStats 取，不写死：原先硬写 38.6%（那是看板的比例），
-     配上本页的 486 次，486 / 1286 其实是 37.8%——同一条提示里的两个数互相打架 */
-  { key: 'total', label: '今日云增强任务', value: cloudStats.todayTotal, unit: '次', icon: 'Cloudy', tone: 'primary', delta: 9.6, hint: `占全部生成 ${todayStats.cloudShare}%` },
-  { key: 'running', label: '进行中', value: cloudStats.running, unit: '个', icon: 'Loading', tone: 'light', delta: 2, hint: '排队 + 处理中' },
-  { key: 'cost', label: '平均耗时', value: cloudStats.avgCost, unit: 's', digits: 1, icon: 'Timer', tone: 'warm', delta: -6.2, invert: true, hint: '较昨日' },
-  { key: 'deleted', label: '临时文件已销毁', value: cloudStats.fileDeleted, unit: '个', icon: 'DeleteFilled', tone: 'accent', delta: 12, hint: '回传后即时删除' }
+  { key: 'total', label: '今日云任务', value: cloudStats.value.todayTotal, unit: '次', icon: 'Cloudy', tone: 'primary', delta: null, hint: 'cloud_task.created_at = 今天' },
+  { key: 'running', label: '当前进行中', value: cloudStats.value.running, unit: '个', icon: 'Loading', tone: 'light', delta: null, hint: '排队 + 处理中' },
+  { key: 'cost', label: '平均耗时', value: cloudStats.value.avgCost, unit: 's', digits: 1, icon: 'Timer', tone: 'warm', delta: null, hint: '已完成任务 cost_ms' },
+  { key: 'deleted', label: '上行文件已销毁', value: cloudStats.value.fileDeleted, unit: '个', icon: 'DeleteFilled', tone: 'accent', delta: null, hint: 'input_deleted = 1' }
 ])
 
 const failCount = computed(() => list.value.filter((item) => item.status === '失败').length)
@@ -55,7 +69,7 @@ const trendOption = computed(() => ({
   tooltip: { ...tooltip, trigger: 'axis' },
   legend: { ...legendBase, top: 0, right: 8, data: ['上行文件量', '平均云耗时（秒）'] },
   grid: { ...gridBase, top: 42, right: 46 },
-  xAxis: { ...catAxis, data: cloudTrend.days, boundaryGap: false },
+  xAxis: { ...catAxis, data: cloudTrend.value.days, boundaryGap: false },
   yAxis: [
     { ...valAxis, name: '个', nameTextStyle: { color: C_SUB, fontSize: 11 } },
     { ...valAxis, name: 's', splitLine: { show: false }, nameTextStyle: { color: C_SUB, fontSize: 11 } }
@@ -68,7 +82,7 @@ const trendOption = computed(() => ({
       showSymbol: false,
       lineStyle: { width: 2.6 },
       areaStyle: { color: areaGradient('#99B6B4') },
-      data: cloudTrend.upload
+      data: cloudTrend.value.upload
     },
     {
       name: '平均云耗时（秒）',
@@ -77,7 +91,7 @@ const trendOption = computed(() => ({
       smooth: true,
       showSymbol: false,
       lineStyle: { width: 2.2, type: 'dashed', color: PALETTE[1] },
-      data: cloudTrend.cost
+      data: cloudTrend.value.cost
     }
   ]
 }))
@@ -92,14 +106,9 @@ const typeOption = computed(() => ({
       radius: ['46%', '72%'],
       center: ['50%', '44%'],
       roseType: 'radius',
-      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 6 },
+      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 0 },
       label: { color: C_SUB, fontSize: 11, formatter: '{b}\n{d}%' },
-      data: [
-        { name: '超分增强', value: 186 },
-        { name: '换装生成', value: 142 },
-        { name: '背景替换', value: 98 },
-        { name: '风格化', value: 60 }
-      ]
+      data: typeDist.value
     }
   ]
 }))
@@ -114,7 +123,7 @@ async function retry(row) {
     row.status = '排队中'
     row.retry += 1
     row.upload = '使用中'
-    ElMessage.success('已加入重试队列，状态将在轮询中更新')
+    ElMessage.success('已在当前视图加入重试队列；真实重试接口待接入')
   } catch (e) {
     /* 取消 */
   }
@@ -129,31 +138,21 @@ async function remove(row) {
     { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
   )
   if (!ok) return
-  const before = row.status
-  row.status = '已删除'
-  row.upload = '已删除'
-  /* 报告 J-03 点了删除审计必须留的三项：时间、任务号、文件指纹。
-     前两项由 appendAudit 和 target 承担，指纹在这里补上——
-     原图已经物理销毁，指纹是事后核对「销毁的确实是这一份」的唯一凭据。 */
-  appendAudit({
-    operator: auth.admin,
-    type: '云任务处置',
-    target: `${row.id}`,
-    detail: `删除任务并销毁云端临时文件，状态 ${before} → 已删除，上行文件指纹 ${row.hash}`
-  })
-  ElMessage.success(`任务已删除，临时文件已销毁并写入审计${skippedHint(skipped)}`)
+  row.status = '已取消'
+  row.upload = '待清理'
+  ElMessage.success(`任务已在当前视图标记为取消；销毁与审计写接口待接入${skippedHint(skipped)}`)
 }
 
 function statusType(status) {
   if (status === '成功') return 'soft-tag--success'
   if (status === '失败') return 'soft-tag--accent'
-  if (status === '已删除') return 'soft-tag--mute'
+  if (status === '已取消') return 'soft-tag--mute'
   return 'soft-tag--primary'
 }
 </script>
 
 <template>
-  <div class="ap-page">
+  <div v-loading="loading" class="ap-page">
     <PageHeader
       title="云增强任务处置"
       feature="F-CLD-01 / 02"
@@ -161,7 +160,7 @@ function statusType(status) {
       :tags="['即时删除', '重试机制', '审计留痕']"
     >
       <template #actions>
-        <el-button @click="ElMessage.info('演示 Demo：批量重试需服务端支持幂等重试')">
+        <el-button @click="ElMessage.info('批量重试接口将在第二阶段接入')">
           <el-icon><RefreshRight /></el-icon>
           <span style="margin-left: 6px">批量重试</span>
         </el-button>
@@ -203,7 +202,7 @@ function statusType(status) {
       <div class="ap-card">
         <div class="ap-card__head">
           <div class="ap-card__title">云任务类型分布</div>
-          <span class="soft-tag soft-tag--primary">近 30 天</span>
+          <span class="soft-tag soft-tag--primary">MySQL 全量</span>
         </div>
         <div class="ap-card__body">
           <ChartBox :option="typeOption" :height="286" />
@@ -269,8 +268,8 @@ function statusType(status) {
           <el-table-column prop="created" label="创建时间" width="160" />
           <el-table-column label="操作" width="150" fixed="right">
             <template #default="{ row }">
-              <el-button link type="primary" :disabled="row.status === '已删除'" @click="retry(row)">重试</el-button>
-              <el-button link type="danger" :disabled="row.status === '已删除'" @click="remove(row)">删除</el-button>
+              <el-button link type="primary" :disabled="row.status === '已取消'" @click="retry(row)">重试</el-button>
+              <el-button link type="danger" :disabled="row.status === '已取消'" @click="remove(row)">删除</el-button>
             </template>
           </el-table-column>
           <!-- 这一页有「状态 + 类型 + 关键字」三重筛选，很容易筛到空。

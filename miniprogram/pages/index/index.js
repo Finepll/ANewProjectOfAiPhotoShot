@@ -12,7 +12,8 @@ Page({
     hotTemplates: mock.STUDIO_TEMPLATES.filter((item) => item.hot),
     works: [],
     guides: mock.CAPTURE_GUIDES,
-    guideIndex: 0
+    guideIndex: 0,
+    photoPrompt: { show: false, templateId: '', title: '', content: '' }
   },
 
   onShow() {
@@ -80,19 +81,50 @@ Page({
     const template = this.data.templates.find((item) => item.id === id)
     app.globalData.activeTemplate = template
     if (!app.globalData.sourcePhoto) {
-      wx.showModal({
-        title: `已选择「${template.name}」`,
-        content: '还需要一张人像照：可以直接拍摄，也可以从相册导入。',
-        confirmText: '去拍摄',
-        cancelText: '相册导入',
-        success: (res) => {
-          if (res.confirm) wx.switchTab({ url: '/pages/camera/index' })
-          else this.importFromAlbum()
+      this.setData({
+        photoPrompt: {
+          show: true,
+          templateId: template.id,
+          title: `已选择「${template.name}」`,
+          content: '还需要一张人像照：可以直接拍摄，也可以从相册导入。'
         }
       })
       return
     }
     wx.navigateTo({ url: `/pages/editor/index?templateId=${template.id}` })
+  },
+
+  noop() {},
+
+  /** 点击提示框外的空白区域：退回上一步，取消本次模板选择 */
+  closePhotoPrompt() {
+    this.setData({ photoPrompt: { show: false, templateId: '', title: '', content: '' } })
+    app.globalData.activeTemplate = null
+  },
+
+  promptCamera() {
+    this.setData({ 'photoPrompt.show': false })
+    wx.switchTab({ url: '/pages/camera/index' })
+  },
+
+  promptAlbum() {
+    const templateId = this.data.photoPrompt.templateId
+    this.setData({ 'photoPrompt.show': false })
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['image'],
+      sourceType: ['album'],
+      success: (res) => {
+        const file = res.tempFiles[0]
+        app.globalData.sourcePhoto = file.tempFilePath
+        app.globalData.sourceFrom = 'album'
+        app.globalData.sourceMeta = { width: file.width, height: file.height, size: file.size }
+        wx.navigateTo({ url: `/pages/editor/index?templateId=${templateId}` })
+      },
+      fail: () => {
+        app.globalData.activeTemplate = null
+      }
+    })
   },
 
   /** F-CAP-02 相册导入 */

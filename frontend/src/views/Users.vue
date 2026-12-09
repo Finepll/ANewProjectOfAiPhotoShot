@@ -1,18 +1,40 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import StatCard from '../components/StatCard.vue'
 import ChartBox from '../components/ChartBox.vue'
 import { confirmHighRisk, skippedHint } from '../utils/confirm'
 import { useAuthStore } from '../stores/auth'
-import { users, userStats, quotaLogsFor, userGrowth, quotaDistribution, todayStamp, appendAudit } from '../mock'
+import { todayStamp, appendAudit } from '../mock'
+import { getUsersOverview, getUserQuotaFlows } from '../api/admin'
 import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, areaGradient, barGradient } from '../utils/chartTheme'
 
 /* 审计条目要记操作人与角色，从登录态取，不在页面里写死「当前管理员」 */
 const auth = useAuthStore()
 
-const list = ref(users.map((item) => ({ ...item })))
+const list = ref([])
+const userStats = ref({ total: 0, monthNew: 0, member: 0, banned: 0 })
+const userGrowth = ref({ days: [], newUsers: [], members: [] })
+const quotaDistribution = ref([])
+const loading = ref(false)
+
+async function load() {
+  loading.value = true
+  try {
+    const data = await getUsersOverview()
+    list.value = data.users || []
+    userStats.value = data.userStats || userStats.value
+    userGrowth.value = data.growth || userGrowth.value
+    quotaDistribution.value = data.quotaDistribution || []
+  } catch (err) {
+    ElMessage.error(err.message || '用户数据加载失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
 const keyword = ref('')
 const statusFilter = ref('全部')
 
@@ -29,13 +51,15 @@ const filtered = computed(() =>
    这里是会员存量占累计用户的比例（6842/48260 ≈ 14.2%）；
    而右下方增长曲线算出来的是近 14 天的流量口径（≈14.8%）。
    原先只写「付费转化 14.2%」，和图并排看像是对不上。 */
-const memberShare = computed(() => ((userStats.member / userStats.total) * 100).toFixed(1))
+const memberShare = computed(() => userStats.value.total
+  ? ((userStats.value.member / userStats.value.total) * 100).toFixed(1)
+  : '0.0')
 
 const stats = computed(() => [
-  { key: 'total', label: '累计用户', value: userStats.total, unit: '人', icon: 'UserFilled', tone: 'primary', delta: 8.2, hint: '近 30 天' },
-  { key: 'month', label: '本月新增', value: userStats.monthNew, unit: '人', icon: 'TrendCharts', tone: 'light', delta: 12.6, hint: '较上月' },
-  { key: 'member', label: '会员用户', value: userStats.member, unit: '人', icon: 'Present', tone: 'warm', delta: 5.4, hint: `占累计用户 ${memberShare.value}%` },
-  { key: 'banned', label: '封禁中', value: userStats.banned, unit: '人', icon: 'CircleCloseFilled', tone: 'accent', delta: -1.2, invert: true, hint: '含违规合成' }
+  { key: 'total', label: '累计用户', value: userStats.value.total, unit: '人', icon: 'UserFilled', tone: 'primary', delta: 0, hint: 'MySQL 全量' },
+  { key: 'month', label: '本月新增', value: userStats.value.monthNew, unit: '人', icon: 'TrendCharts', tone: 'light', delta: 0, hint: '按注册时间' },
+  { key: 'member', label: '会员用户', value: userStats.value.member, unit: '人', icon: 'Present', tone: 'warm', delta: 0, hint: `占累计用户 ${memberShare.value}%` },
+  { key: 'banned', label: '封禁中', value: userStats.value.banned, unit: '人', icon: 'CircleCloseFilled', tone: 'accent', delta: 0, invert: true, hint: 'status = 0' }
 ])
 
 /* ---------------- 额度调整 ---------------- */
@@ -128,16 +152,26 @@ async function toggleBan(row) {
 const logsByUser = reactive({})
 const drawer = reactive({ visible: false, row: null })
 
+function userKey(user) {
+  return user?.rawId || String(user?.id || '').replace(/\D/g, '')
+}
+
 function logsFor(user) {
-  if (!logsByUser[user.id]) logsByUser[user.id] = quotaLogsFor(user)
-  return logsByUser[user.id]
+  const key = userKey(user)
+  if (!logsByUser[key]) logsByUser[key] = []
+  return logsByUser[key]
 }
 
 const currentLogs = computed(() => (drawer.row ? logsFor(drawer.row) : []))
 
-function openLogs(row) {
+async function openLogs(row) {
   drawer.row = row
   drawer.visible = true
+  try {
+    logsByUser[userKey(row)] = await getUserQuotaFlows(userKey(row))
+  } catch (err) {
+    ElMessage.error(err.message || '额度流水加载失败')
+  }
 }
 
 /* 表格操作列里「额度」下拉的两个分支。收进下拉只是为了腾列宽（见表格上方的宽度依据），
@@ -164,15 +198,15 @@ const growthOption = computed(() => ({
   tooltip: { ...tooltip, trigger: 'axis' },
   legend: { ...legendBase, top: 0, right: 8, data: ['新增用户', '新增会员'] },
   grid: { ...gridBase, top: 42 },
-  xAxis: { ...catAxis, data: userGrowth.days },
+  xAxis: { ...catAxis, data: userGrowth.value.days },
   yAxis: { ...valAxis, name: '人', nameTextStyle: { color: C_SUB, fontSize: 11 } },
   series: [
     {
       name: '新增用户',
       type: 'bar',
       barWidth: 14,
-      itemStyle: { borderRadius: [8, 8, 0, 0], color: barGradient('#99B6B4') },
-      data: userGrowth.newUsers
+      itemStyle: { borderRadius: [0, 0, 0, 0], color: barGradient('#99B6B4') },
+      data: userGrowth.value.newUsers
     },
     {
       name: '新增会员',
@@ -181,14 +215,14 @@ const growthOption = computed(() => ({
       symbolSize: 6,
       lineStyle: { width: 2.4 },
       areaStyle: { color: areaGradient('#D48982', 0.24, 0.01) },
-      data: userGrowth.members
+      data: userGrowth.value.members
     }
   ]
 }))
 
 /* 口径说明写在标题右侧，人数由档位自己求和——原先四档写死在模板里、
    合计 8520 与 KPI「累计用户 48,260」对不上，也没说统计的是哪一批人 */
-const quotaDistTotal = computed(() => quotaDistribution.reduce((sum, item) => sum + item.value, 0))
+const quotaDistTotal = computed(() => quotaDistribution.value.reduce((sum, item) => sum + item.value, 0))
 
 const quotaDistOption = computed(() => ({
   color: PALETTE,
@@ -199,9 +233,9 @@ const quotaDistOption = computed(() => ({
       type: 'pie',
       radius: ['50%', '74%'],
       center: ['38%', '50%'],
-      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 6 },
+      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 0 },
       label: { show: false },
-      data: quotaDistribution
+      data: quotaDistribution.value
     }
   ]
 }))
@@ -522,7 +556,7 @@ const quotaDistOption = computed(() => ({
   justify-content: space-between;
   gap: 10px;
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: 0;
   background: var(--c-bg-deep);
   font-size: 13px;
 }

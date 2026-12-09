@@ -1,7 +1,7 @@
 .user__avatar {
   width: 116rpx;
   height: 116rpx;
-  border-radius: 34rpx;
+  border-radius: 0;
   background: linear-gradient(150deg, var(--c-blue), var(--c-tan));
   color: var(--c-cream);
   font-size: 44rpx;

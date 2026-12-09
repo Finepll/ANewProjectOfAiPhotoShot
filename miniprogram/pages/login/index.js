@@ -1,22 +1,27 @@
 const app = getApp()
 const store = require('../../utils/store')
+const api = require('../../utils/request')
 
-const DEMO_CODE = '888888'
+/** 协议版本号：与后端 app.user.default-agreement-version 保持一致 */
+const AGREEMENT_VERSION = 'V3.4'
+const DEVICE_KEY = 'ap_device_id'
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-/** 由邮箱生成稳定的用户 ID：同一邮箱每次登录都得到同一个号，不依赖注册顺序。 */
-function userIdOf(email) {
-  let hash = 0
-  for (let i = 0; i < email.length; i++) hash = (hash * 31 + email.charCodeAt(i)) >>> 0
-  return 'U' + hash.toString(36).toUpperCase().padStart(6, '0').slice(-6)
-}
-
-/** 邮箱脱敏：保留前两位与完整域名，中间用星号。 */
-function maskEmail(email) {
-  const at = email.indexOf('@')
-  if (at <= 0) return email
-  const name = email.slice(0, at)
-  return (name.length <= 2 ? name : name.slice(0, 2) + '***') + email.slice(at)
+/**
+ * 设备标识：随机生成、本机留存，仅用于协议存证与风控。
+ * 【合规】不采集 IMEI / MAC / 机型指纹等硬件标识，也不做人脸或行为特征提取。
+ */
+function deviceId() {
+  try {
+    let id = wx.getStorageSync(DEVICE_KEY)
+    if (!id) {
+      id = 'mini-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
+      wx.setStorageSync(DEVICE_KEY, id)
+    }
+    return id
+  } catch (e) {
+    return 'mini-unknown'
+  }
 }
 
 Page({
@@ -45,6 +50,20 @@ Page({
     }
   },
 
+  startCountdown(seconds) {
+    this.clearTimer()
+    this.setData({ counting: seconds })
+    this.timer = setInterval(() => {
+      const next = this.data.counting - 1
+      if (next <= 0) {
+        this.clearTimer()
+        this.setData({ counting: 0 })
+        return
+      }
+      this.setData({ counting: next })
+    }, 1000)
+  },
+
   onEmail(e) {
     this.setData({ email: e.detail.value.replace(/\s/g, '').slice(0, 64) })
   },
@@ -61,7 +80,11 @@ Page({
     wx.navigateTo({ url: '/pages/agreement/index?type=' + e.currentTarget.dataset.type })
   },
 
-  /* ---------------- F-ACC-01 获取验证码 ---------------- */
+  openFullDoc(e) {
+    wx.navigateTo({ url: '/pages/agreement/index?type=' + (e.currentTarget.dataset.type || 'portrait') })
+  },
+
+  /* ---------------- F-ACC-01 获取邮箱验证码（10 分钟有效 / 60 秒频控 / 单日上限） ---------------- */
   sendCode() {
     if (this.data.counting > 0 || this.data.sending) return
     if (!EMAIL_RE.test(this.data.email)) {
@@ -69,23 +92,26 @@ Page({
       return
     }
     this.setData({ sending: true })
-    setTimeout(() => {
-      this.setData({ sending: false, counting: 60 })
-      wx.showToast({ title: '演示验证码 ' + DEMO_CODE, icon: 'none' })
-      this.clearTimer()
-      this.timer = setInterval(() => {
-        const next = this.data.counting - 1
-        if (next <= 0) {
-          this.clearTimer()
-          this.setData({ counting: 0 })
-          return
+    api
+      .sendEmailLoginCode(this.data.email)
+      .then((data) => {
+        this.setData({ sending: false })
+        this.startCountdown((data && data.resendAfterSeconds) || 60)
+        if (data && data.devCode) {
+          // 开发模式：后端把验证码回传，自动填入便于联调；正式环境 devCode 为空
+          this.setData({ code: data.devCode })
+          wx.showToast({ title: '开发模式验证码 ' + data.devCode, icon: 'none' })
+        } else {
+          wx.showToast({ title: '验证码已发送，请查收邮箱', icon: 'success' })
         }
-        this.setData({ counting: next })
-      }, 1000)
-    }, 600)
+      })
+      .catch((err) => {
+        this.setData({ sending: false })
+        wx.showToast({ title: (err && err.message) || '验证码发送失败', icon: 'none' })
+      })
   },
 
-  /* ---------------- 登录（未注册自动注册） ---------------- */
+  /* ---------------- F-ACC-01 / F-ACC-02 邮箱登录（未注册自动注册）+ 协议存证 ---------------- */
   login() {
     const email = this.data.email
     if (!EMAIL_RE.test(email)) {
@@ -96,55 +122,41 @@ Page({
       wx.showToast({ title: '请输入 6 位验证码', icon: 'none' })
       return
     }
-    if (this.data.code !== DEMO_CODE) {
-      wx.showToast({ title: '验证码不正确（演示用 ' + DEMO_CODE + '）', icon: 'none' })
-      return
-    }
     if (!this.data.agreed) {
       wx.showToast({ title: '请先勾选并同意协议', icon: 'none' })
       return
     }
-    this.setData({ logging: true })
-    setTimeout(() => {
-      const prev = store.getUser()
-      // 换邮箱登录属于新账号，不能沿用上一个账号的昵称。
-      const isNew = !prev || prev.email !== email
-      const local = email.slice(0, email.indexOf('@'))
-      const user = {
-        id: userIdOf(email),
-        email,
-        emailMask: maskEmail(email),
-        nickname: isNew || !prev.nickname ? '影友 ' + local.slice(0, 4) : prev.nickname,
-        avatarText: (local[0] || '影').toUpperCase(),
-        createdAt: new Date().toLocaleString('zh-CN')
-      }
-      store.setUser(user)
-      // 未签署过的协议在登录流程中一并落签（F-ACC-02）
-      const agreements = store.getAgreements()
-      if (!agreements.portrait) store.signAgreement('portrait')
-      if (!agreements.privacy) store.signAgreement('privacy')
-      if (!agreements.service) store.signAgreement('service')
-      app.refreshGlobal()
-      this.setData({ logging: false })
-      wx.showToast({ title: isNew ? '注册并登录成功' : '登录成功', icon: 'success' })
-      setTimeout(() => {
-        const pages = getCurrentPages()
-        if (pages.length > 1) wx.navigateBack()
-        else wx.switchTab({ url: '/pages/index/index' })
-      }, 700)
-    }, 700)
-  },
+    if (this.data.logging) return
 
-  /** 仅签名协议，不登录 */
-  signOnly() {
-    if (!this.data.agreed) {
-      wx.showToast({ title: '请先勾选协议', icon: 'none' })
-      return
-    }
-    store.signAgreement('portrait')
-    store.signAgreement('privacy')
-    store.signAgreement('service')
-    app.refreshGlobal()
-    wx.showToast({ title: '已签署协议凭证', icon: 'success' })
+    this.setData({ logging: true })
+    api
+      .loginByEmail({
+        email: email,
+        code: this.data.code,
+        deviceId: deviceId(),
+        registerSource: 'MINIPROGRAM',
+        // 三类协议一并落签，服务端只存编号、版本与签署指纹
+        agreements: [
+          { code: 'PORTRAIT', version: AGREEMENT_VERSION },
+          { code: 'PRIVACY', version: AGREEMENT_VERSION },
+          { code: 'SERVICE', version: AGREEMENT_VERSION }
+        ]
+      })
+      .then((data) => {
+        store.applyLogin(data)
+        app.refreshGlobal()
+        this.setData({ logging: false })
+        const isNew = !!(data && data.newUser)
+        wx.showToast({ title: isNew ? '注册并登录成功' : '登录成功', icon: 'success' })
+        setTimeout(() => {
+          const pages = getCurrentPages()
+          if (pages.length > 1) wx.navigateBack()
+          else wx.switchTab({ url: '/pages/index/index' })
+        }, 700)
+      })
+      .catch((err) => {
+        this.setData({ logging: false })
+        wx.showToast({ title: (err && err.message) || '登录失败，请稍后重试', icon: 'none' })
+      })
   }
 })

@@ -29,7 +29,18 @@
         data-id="{{item.id}}"
         bindtap="useStudio"
       >
-        <view class="studio__cover" style="background: linear-gradient(140deg, {{item.bg.from}}, {{item.bg.to}})">
+        <view class="studio__cover">
+          <image
+            wx:if="{{item.bg.type === 'image'}}"
+            class="studio__cover-img"
+            src="{{item.bg.src}}"
+            mode="aspectFill"
+          ></image>
+          <view
+            wx:else
+            class="studio__cover-img"
+            style="background: linear-gradient(140deg, {{item.bg.from}}, {{item.bg.to}})"
+          ></view>
           <text class="studio__light">{{item.light}}</text>
           <text wx:if="{{item.hot}}" class="studio__hot">热门</text>
         </view>
@@ -83,7 +94,15 @@
 
     <view class="grid-2" style="margin-top: 22rpx">
       <view wx:for="{{themes}}" wx:key="id" class="card card--tight theme hit" data-id="{{item.id}}" bindtap="useTheme">
-        <view class="theme__preview theme__preview--{{index}}"></view>
+        <view class="theme__preview">
+          <image class="theme__preview-img" src="{{item.sample}}" mode="aspectFill" style="filter: {{item.filter}}"></image>
+          <view
+            wx:if="{{item.alpha}}"
+            class="theme__preview-tint"
+            style="background: {{item.tint}}; opacity: {{item.alpha}}"
+          ></view>
+          <view wx:if="{{item.pixel}}" class="theme__preview-pixel"></view>
+        </view>
         <view class="between" style="margin-top: 14rpx">
           <text class="theme__name">{{item.name}}</text>
           <text class="tag">{{item.tag}}</text>
@@ -93,11 +112,11 @@
     </view>
   </block>
 
-  <!-- 贴纸 -->
+  <!-- 图像贴纸 -->
   <block wx:if="{{active === 'sticker'}}">
     <view class="notice">
       <text>F-EDT-01</text>
-      <text class="grow">贴纸与文字可拖动摆放，导出时按画布比例合成。</text>
+      <text class="grow">图像贴纸可拖动摆放，导出时按画布比例合成。</text>
     </view>
 
     <scroll-view class="packs" scroll-x enable-flex show-scrollbar="{{false}}">
@@ -120,9 +139,20 @@
         data-id="{{item.id}}"
         bindtap="tapSticker"
       >
-        <view class="sticker__text">{{item.text}}</view>
+        <image wx:if="{{item.image}}" class="sticker__img" src="{{item.image}}" mode="aspectFit" />
+        <view wx:else class="sticker__text">{{item.text}}</view>
         <view class="tiny">{{item.pack}}</view>
       </view>
     </view>
   </block>
 </view>
+
+
+<photo-dialog
+  show="{{photoPrompt.show}}"
+  title="{{photoPrompt.title}}"
+  content="{{photoPrompt.content}}"
+  bind:close="closePhotoPrompt"
+  bind:album="promptAlbum"
+  bind:camera="promptCamera"
+/>

@@ -1,11 +1,20 @@
 <script setup>
-import { computed, reactive } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import ChartBox from '../components/ChartBox.vue'
-import { planSales, benefitOptions, nextId, userStats } from '../mock'
+import { getMemberPlansOverview } from '../api/admin'
 import { usePlansStore } from '../stores/plans'
 import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, barGradient, areaGradient } from '../utils/chartTheme'
+
+const benefitOptions = [
+  '每日 5 张免费额度',
+  '云增强免费用量（20 次/月）',
+  '高清无水印导出',
+  '虚拟影楼全部背景模板',
+  '风格化主题包全解锁',
+  '优先生成队列'
+]
 
 /* 规格数据放 store 里，看板的待办要读同一份。
    原先这里 `ref(plans.map(...))` 自己复制一份，页面里改完年卡生效日期，
@@ -13,8 +22,28 @@ import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, barGra
 const plansStore = usePlansStore()
 const list = computed(() => plansStore.list)
 
+const stats = ref({ userTotal: 0, memberCount: 0, conversion: 0, totalSales: 0, arpu: 0 })
+const planSales = ref({ names: [], amounts: [], counts: [] })
+const loading = ref(false)
+
+async function load() {
+  loading.value = true
+  try {
+    const data = await getMemberPlansOverview()
+    plansStore.replaceAll(data.plans || [])
+    stats.value = data.stats || stats.value
+    planSales.value = data.planSales || { names: [], amounts: [], counts: [] }
+  } catch (err) {
+    ElMessage.error(err.message || '会员规格加载失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
+
 const onlineCount = computed(() => list.value.filter((item) => item.status).length)
-const totalSales = computed(() => planSales.amounts.reduce((sum, item) => sum + item, 0))
+const totalSales = computed(() => Number(stats.value.totalSales || 0))
 
 /* 两处原先都是写死的数字：
    - 付费转化率写死 14.2%，用户页那头也是 14.2%，但那边是从 userStats 算出来的
@@ -22,8 +51,21 @@ const totalSales = computed(() => planSales.amounts.reduce((sum, item) => sum + 
    - ARPU 写死 ¥27.3，而它能从已有数据推出来：累计销售额 ÷ 会员用户数 = 51.1。
      27.3 既不等于累计销售额÷会员数（51.1），也不等于÷累计用户数（7.2），
      也不等于÷累计销量（28.0）——是个没有出处的数。 */
-const memberShare = computed(() => Number(((userStats.member / userStats.total) * 100).toFixed(1)))
-const arpu = computed(() => Number((totalSales.value / userStats.member).toFixed(1)))
+const memberShare = computed(() => Number(stats.value.conversion || 0))
+const arpu = computed(() => Number(stats.value.arpu || 0))
+
+function nextPlanId() {
+  const used = new Set(list.value.map((item) => item.id))
+  let index = 1
+  while (used.has(`PL-CUSTOM-${index}`)) index += 1
+  return `PL-CUSTOM-${index}`
+}
+
+function nowText() {
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
 
 const dialog = reactive({ visible: false, mode: 'edit', form: {} })
 
@@ -32,7 +74,7 @@ function openEdit(row) {
   dialog.form = row
     ? { ...row, benefits: [...row.benefits] }
     : {
-        id: nextId('PLAN-', list.value, 1000),
+        id: nextPlanId(),
         name: '',
         type: '订阅',
         /* 新建时给一个有意义的起点：0 元会被下面的校验挡回来，
@@ -42,7 +84,7 @@ function openEdit(row) {
         duration: '30 天',
         grant: '30 天',
         status: false,
-        effectAt: '2026-11-01 00:00',
+        effectAt: nowText(),
         sellCount: 0,
         recommend: false,
         upgrade: '按剩余天数折算 50%',
@@ -78,13 +120,15 @@ function submit() {
      新增的那条 sellCount 归零——新规格不可能已经有销量 */
   plansStore.upsert(dialog.form)
   ElMessage.success(
-    dialog.mode === 'edit' ? '规格已保存，生效时间之后对用户可见' : '新规格已创建（默认下架，配置完成后可上架）'
+    dialog.mode === 'edit'
+      ? '规格已更新到当前视图；写库接口将在第二阶段接入'
+      : '新规格已创建到当前视图（默认下架，写库接口待接入）'
   )
   dialog.visible = false
 }
 
 function toggleStatus(row) {
-  ElMessage.success(`「${row.name}」已${row.status ? '上架' : '下架'}`)
+  ElMessage.success(`「${row.name}」已在当前视图${row.status ? '上架' : '下架'}；写库接口待接入`)
 }
 
 const salesOption = computed(() => ({
@@ -92,7 +136,7 @@ const salesOption = computed(() => ({
   tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },
   legend: { ...legendBase, top: 0, right: 8, data: ['销量（单）', '销售额（元）'] },
   grid: { ...gridBase, top: 42, left: 4, right: 48 },
-  xAxis: { ...catAxis, data: planSales.names },
+  xAxis: { ...catAxis, data: planSales.value.names },
   yAxis: [
     { ...valAxis, name: '单', nameTextStyle: { color: C_SUB, fontSize: 11 } },
     { ...valAxis, name: '元', splitLine: { show: false }, nameTextStyle: { color: C_SUB, fontSize: 11 } }
@@ -102,8 +146,8 @@ const salesOption = computed(() => ({
       name: '销量（单）',
       type: 'bar',
       barWidth: 18,
-      itemStyle: { borderRadius: [8, 8, 0, 0], color: barGradient('#99B6B4') },
-      data: planSales.counts
+      itemStyle: { borderRadius: [0, 0, 0, 0], color: barGradient('#99B6B4') },
+      data: planSales.value.counts
     },
     {
       name: '销售额（元）',
@@ -113,7 +157,7 @@ const salesOption = computed(() => ({
       symbolSize: 7,
       lineStyle: { width: 2.4 },
       areaStyle: { color: areaGradient('#D48982', 0.22, 0.01) },
-      data: planSales.amounts
+      data: planSales.value.amounts
     }
   ]
 }))
@@ -127,16 +171,16 @@ const revenueOption = computed(() => ({
       type: 'pie',
       radius: ['46%', '72%'],
       center: ['50%', '44%'],
-      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 6 },
+      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 0 },
       label: { color: C_SUB, fontSize: 11, formatter: '{b}\n{d}%' },
-      data: planSales.names.map((name, index) => ({ name, value: planSales.amounts[index] }))
+      data: planSales.value.names.map((name, index) => ({ name, value: planSales.value.amounts[index] }))
     }
   ]
 }))
 </script>
 
 <template>
-  <div class="ap-page">
+  <div v-loading="loading" class="ap-page">
     <PageHeader
       title="会员规格与权益配置"
       feature="F-ADM-05"
@@ -144,7 +188,7 @@ const revenueOption = computed(() => ({
       :tags="['权益项配置', '升级折算', '生效时间']"
     >
       <template #actions>
-        <el-button @click="ElMessage.info('演示 Demo：规格变更会写入操作审计（F-ADM-03）')">
+        <el-button @click="ElMessage.info('规格写库与操作审计接口将在第二阶段接入')">
           <el-icon><Document /></el-icon>
           <span style="margin-left: 6px">变更记录</span>
         </el-button>
@@ -222,8 +266,8 @@ const revenueOption = computed(() => ({
     <div class="grid-2">
       <div class="ap-card">
         <div class="ap-card__head">
-          <div class="ap-card__title">各规格销量与销售额</div>
-          <span class="ap-muted">近 30 天</span>
+          <div class="ap-card__title">各规格累计销量与销售额</div>
+          <span class="ap-muted">全部已支付订单 · MySQL 实时</span>
         </div>
         <div class="ap-card__body">
           <ChartBox :option="salesOption" :height="300" />

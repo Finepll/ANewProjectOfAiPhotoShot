@@ -29,6 +29,11 @@ export const usePlansStore = defineStore('plans', {
       const index = this.list.findIndex((item) => item.id === row.id)
       if (index > -1) this.list[index] = next
       else this.list.push({ ...next, sellCount: 0 })
+    },
+
+    /** 用后端 MySQL 的规格快照整体替换，不保留演示种子。 */
+    replaceAll(rows = []) {
+      this.list = rows.map((item) => ({ ...item, benefits: [...(item.benefits || [])] }))
     }
   }
 })
