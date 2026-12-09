@@ -26,6 +26,10 @@ spring:
     default-property-inclusion: non_null
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
+  servlet:
+    multipart:
+      max-file-size: 10MB        # 单张图片上限，与 app.oss.max-file-bytes 保持一致
+      max-request-size: 12MB
 
 # =====================================================================
 # 业务配置
@@ -115,6 +119,16 @@ app:
 
   cors:
     allowed-origins: http://localhost:5173,http://127.0.0.1:5173
+
+  oss:
+    # 凭证禁止提交到仓库；本地启动前通过环境变量 OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET 注入。
+    enabled: ${OSS_ENABLED:true}
+    endpoint: ${OSS_ENDPOINT:https://oss-cn-hangzhou.aliyuncs.com}
+    access-key-id: ${OSS_ACCESS_KEY_ID:}
+    access-key-secret: ${OSS_ACCESS_KEY_SECRET:}
+    bucket: ${OSS_BUCKET:photoshot-assets}
+    public-base-url: ${OSS_PUBLIC_BASE_URL:https://photoshot-assets.oss-cn-hangzhou.aliyuncs.com}
+    max-file-bytes: 10485760
 
 # =====================================================================
 # 语义层模型配置：豆包（火山方舟）OpenAI 兼容接口

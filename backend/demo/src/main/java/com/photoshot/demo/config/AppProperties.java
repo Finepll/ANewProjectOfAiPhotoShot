@@ -21,6 +21,7 @@ public class AppProperties {
     private Admin admin = new Admin();
     private WxPay wxpay = new WxPay();
     private Cors cors = new Cors();
+    private Oss oss = new Oss();
 
     @Data
     public static class Jwt {
@@ -140,5 +141,20 @@ public class AppProperties {
     @Data
     public static class Cors {
         private String allowedOrigins = "http://localhost:5173,http://127.0.0.1:5173";
+    }
+
+    /**
+     * OSS 公共素材存储。AccessKey 只从环境变量注入，禁止写入仓库。
+     * 图片对象上传成功后必须在 app_oss_object 中写入 URL 留痕。
+     */
+    @Data
+    public static class Oss {
+        private boolean enabled = true;
+        private String endpoint = "https://oss-cn-hangzhou.aliyuncs.com";
+        private String accessKeyId;
+        private String accessKeySecret;
+        private String bucket = "photoshot-assets";
+        private String publicBaseUrl = "https://photoshot-assets.oss-cn-hangzhou.aliyuncs.com";
+        private long maxFileBytes = 10L * 1024 * 1024;
     }
 }

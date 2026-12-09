@@ -6,6 +6,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
  * 全局异常处理：业务异常按错误码返回，参数校验异常返回首条提示，其余兜底为系统异常。
@@ -36,5 +37,10 @@ public class GlobalExceptionHandler {
     public ApiResult<Void> handleOther(Exception e) {
         log.error("系统异常: {}", e.getMessage(), e);
         return ApiResult.fail(ErrorCodes.INTERNAL_ERROR, "系统繁忙，请稍后重试");
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ApiResult<Void> handleUploadTooLarge(MaxUploadSizeExceededException e) {
+        return ApiResult.fail(ErrorCodes.FILE_INVALID, "图片不能超过 10MB");
     }
 }

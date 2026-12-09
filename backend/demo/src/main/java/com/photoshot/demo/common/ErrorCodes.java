@@ -55,6 +55,11 @@ public final class ErrorCodes {
     public static final int CLOUD_TASK_BUSY = 50001;
     public static final int CLOUD_NOT_AUTHORIZED = 50002;
 
+    /* 文件与 OSS 留痕 */
+    public static final int FILE_INVALID = 60001;
+    public static final int OSS_NOT_CONFIGURED = 60002;
+    public static final int OSS_UPLOAD_FAILED = 60003;
+
     private ErrorCodes() {
     }
 }

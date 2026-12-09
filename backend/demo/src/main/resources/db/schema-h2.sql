@@ -231,3 +231,24 @@ CREATE TABLE app_daily_stat (
   updated_at        DATETIME NOT NULL,
   CONSTRAINT uk_stat_date UNIQUE (stat_date)
 );
+
+DROP TABLE IF EXISTS app_oss_object;
+CREATE TABLE app_oss_object (
+  id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+  bucket        VARCHAR(64)  NOT NULL,
+  object_key    VARCHAR(300) NOT NULL,
+  file_url      VARCHAR(600) NOT NULL DEFAULT '',
+  original_name VARCHAR(255) NOT NULL DEFAULT '',
+  content_type  VARCHAR(100) NOT NULL DEFAULT '',
+  file_size     BIGINT       NOT NULL DEFAULT 0,
+  file_hash     CHAR(64)     NOT NULL DEFAULT '',
+  etag          VARCHAR(128) NOT NULL DEFAULT '',
+  category      VARCHAR(32)  NOT NULL DEFAULT 'OTHER',
+  biz_type      VARCHAR(32)  NOT NULL DEFAULT '',
+  biz_id        VARCHAR(64)  NOT NULL DEFAULT '',
+  visibility    VARCHAR(16)  NOT NULL DEFAULT 'PUBLIC',
+  uploader_type VARCHAR(16)  NOT NULL DEFAULT 'SYSTEM',
+  uploader_id   BIGINT       NOT NULL DEFAULT 0,
+  created_at    DATETIME     NOT NULL,
+  CONSTRAINT uk_oss_bucket_key UNIQUE (bucket, object_key)
+);

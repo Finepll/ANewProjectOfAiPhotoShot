@@ -3,6 +3,9 @@
 端侧为主、云端可选的 AI 照相馆：证件照、虚拟影楼、轻量编辑与多份交付在**手机本机**完成，照片不出本机；
 只有「云增强」（超分 / 模型级风格化 / 生成式背景）在**逐次显式授权**后上行一张图，结果回传即物理删除并留删除审计。
 
+> 公共素材（背景图、贴纸）可存入阿里云 OSS；每次上传都会在 `app_oss_object` 留下 URL、对象键、ETag、哈希与上传人记录。
+> 用户照片仍遵循端侧红线，不进入 OSS，也不在数据库存二进制。
+
 ## 一、仓库结构
 
 | 目录 | 内容 | 技术栈 |
@@ -33,6 +36,14 @@ mvn spring-boot:run -Dspring-boot.run.profiles=h2
 #   mysql -uroot -p photoshot < src/main/resources/db/schema.sql
 #   mysql -uroot -p photoshot < src/main/resources/db/data.sql
 mvn spring-boot:run
+
+# C. 已导入旧版 schema 的库：补建 OSS 留痕表（可重复执行）
+#   mysql -uroot -p photoshot < src/main/resources/db/migration-oss-object.sql
+
+# D. 启用 OSS 上传（凭证只进环境变量，不写入仓库）
+#   $env:OSS_ACCESS_KEY_ID='<AccessKey ID>'
+#   $env:OSS_ACCESS_KEY_SECRET='<AccessKey Secret>'
+#   mvn spring-boot:run
 ```
 
 默认端口 **3000**；若被占用（如与其它本地服务冲突），可临时换端口（示例 8090）：
@@ -94,12 +105,14 @@ npm run dev     # 打开 http://localhost:5173
 | POST | `/api/admin/auth/change-password` | 管理令牌 | 改密 |
 | GET/POST/PUT | `/api/admin/admins` | 超管 | 列表 / 分配 / 启停 / 重置密码 |
 | GET | `/api/admin/audit/login-logs`、`/operation-logs` | 超管 / 审计员 | 登录日志与操作审计 |
+| POST | `/api/admin/files/upload` | 管理令牌 | 上传公共素材到 OSS，并写入 `app_oss_object` URL 留痕 |
+| GET | `/api/admin/files/traces` | 管理令牌 | 查询 OSS 上传留痕（可按 `category` 筛选） |
 
 统一响应体 `{code, message, data, timestamp}`，`code=0` 为成功；`401` 只用于登录态失效，业务错误一律 `200 + 非 0 code`。
 
 ## 五、合规红线（改代码前请先读）
 
-1. 服务端**不存**图片、蒙版、工程与成品，也不存人脸特征向量；本版数据库没有任何相关列；
+1. 服务端**不存用户照片**、蒙版、工程与成品，也不存人脸特征向量；仅允许无用户数据的背景/贴纸素材进入 OSS，并在 `app_oss_object` 留 URL 痕迹；
 2. 日志与审计**禁止**出现手机号明文、验证码与密码；
 3. 云增强必须先写入逐次授权快照（`app_cloud_task.auth_scope` / `authorized_at`）才能上行，回传后立即物理删除并写 `app_deletion_audit`；
 4. 额度、权益、退款都必须带业务号做幂等与对账，禁止裸改余额。
