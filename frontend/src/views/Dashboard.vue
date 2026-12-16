@@ -56,12 +56,13 @@ async function load(showMessage = false) {
   loading.value = true
   try {
     const data = await getDashboardOverview()
-    kpis.value = data.kpis || []
+    const list = (value) => (Array.isArray(value) ? value : [])
+    kpis.value = list(data.kpis)
     trend.value = data.trend || { days: [], generated: [], success: [], successRate: [], revenue: [] }
-    categoryDist.value = data.categoryDist || []
-    hotTemplates.value = data.hotTemplates || []
-    taskStatusDist.value = data.taskStatusDist || []
-    todoList.value = data.todo || []
+    categoryDist.value = list(data.categoryDist)
+    hotTemplates.value = list(data.hotTemplates)
+    taskStatusDist.value = list(data.taskStatusDist)
+    todoList.value = list(data.todo)
     chartKey.value += 1
     if (showMessage) ElMessage.success('已从 MySQL 重新读取看板数据')
   } catch (err) {
@@ -148,7 +149,7 @@ const categoryOption = computed(() => ({
         scaleSize: 8,
         label: { show: true, fontSize: 13, fontWeight: 600, color: '#2F3E3D', formatter: '{b}\n{d}%' }
       },
-      data: categoryDist
+      data: categoryDist.value
     }
   ]
 }))
@@ -160,7 +161,7 @@ const hotOption = computed(() => ({
   yAxis: {
     ...catAxis,
     inverse: true,
-    data: hotTemplates.map((item) => item.name),
+    data: hotTemplates.value.map((item) => item.name),
     axisLabel: { color: C_SUB, fontSize: 11 }
   },
   series: [
@@ -169,7 +170,7 @@ const hotOption = computed(() => ({
       barWidth: 12,
       itemStyle: { borderRadius: [0, 0, 0, 0], color: barGradient('#99B6B4') },
       label: { show: true, position: 'right', color: C_SUB, fontSize: 11 },
-      data: hotTemplates.map((item) => item.value)
+      data: hotTemplates.value.map((item) => item.value)
     }
   ]
 }))
@@ -187,7 +188,7 @@ const statusOption = computed(() => ({
       itemStyle: { borderRadius: 0, borderColor: '#fff', borderWidth: 2 },
       label: { color: C_SUB, fontSize: 11, formatter: '{b}\n{d}%' },
       labelLine: { length: 6, length2: 8 },
-      data: taskStatusDist
+      data: taskStatusDist.value
     }
   ]
 }))

@@ -1,9 +1,6 @@
 const app = getApp()
-const mock = require('../../utils/mock')
+const api = require('../../utils/request')
 const store = require('../../utils/store')
-
-/** 各规格赠送的云增强次数（正式环境由后台 F-ADM-05 下发） */
-const QUOTA_GAIN = { 'PL-M': 20, 'PL-Q': 60, 'PL-Y': 240, 'PL-P10': 10 }
 
 const COMPARE_ROWS = [
   { key: 'duration', name: '有效期' },
@@ -13,118 +10,240 @@ const COMPARE_ROWS = [
   { key: 'price', name: '价格' }
 ]
 
+const EMPTY_MEMBER = { active: false, planCode: '', planName: '', expireAt: '', benefits: [] }
+
+function formatAmount(value) {
+  const num = Number(value || 0)
+  return num.toFixed(2).replace(/\.00$/, '')
+}
+
+function formatDateTime(value) {
+  if (!value) return ''
+  return String(value).replace('T', ' ').slice(0, 19)
+}
+
+function mapPlan(item) {
+  const benefits = Array.isArray(item.benefits) ? item.benefits : []
+  const duration = item.durationText ||
+    (item.planType === 2 ? item.quotaGain + ' 次额度 · 长期有效' : '有效 ' + item.durationDays + ' 天')
+  return {
+    code: item.planCode,
+    id: item.planCode,
+    name: item.planName,
+    planType: item.planType,
+    price: formatAmount(item.price),
+    priceValue: Number(item.price || 0),
+    origin: item.originPrice && Number(item.originPrice) > Number(item.price) ? formatAmount(item.originPrice) : '',
+    duration,
+    quotaGain: item.quotaGain || 0,
+    benefits,
+    tag: item.tag || '',
+    recommend: !!item.recommend
+  }
+}
+
 Page({
   data: {
-    plans: mock.PLANS,
+    plans: [],
     compareRows: COMPARE_ROWS,
-    member: null,
+    compare: [],
+    member: EMPTY_MEMBER,
     quota: 0,
     selected: null,
+    selectedBenefitsText: '',
     showConfirm: false,
     paying: false,
     showResult: false,
-    payMethod: '微信支付',
-    lastOrder: null
+    payMethod: '微信支付 · 课程验收模拟',
+    lastOrder: null,
+    loadingPlans: true,
+    plansError: '',
+    mockMode: true
   },
 
   onShow() {
     app.refreshGlobal()
     this.setData({
-      member: app.globalData.member,
-      quota: app.globalData.quota,
-      compare: this.buildCompare()
+      member: app.globalData.member || EMPTY_MEMBER,
+      quota: app.globalData.quota || 0
     })
+    this.loadPlans()
+    this.loadMember()
   },
 
-  /** 规格对比矩阵（演示数据；正式环境由后台 F-ADM-05 下发） */
-  buildCompare() {
+  /* ---------------- 服务端规格与会员状态 ---------------- */
+
+  loadPlans() {
+    this.setData({ loadingPlans: true, plansError: '' })
+    api
+      .listMemberPlans()
+      .then((list) => {
+        const plans = (list || []).map(mapPlan)
+        this.setData({
+          plans,
+          loadingPlans: false,
+          compare: this.buildCompare(plans)
+        })
+      })
+      .catch((err) => {
+        this.setData({
+          loadingPlans: false,
+          plansError: (err && err.message) || '会员规格加载失败，请检查后端是否启动'
+        })
+      })
+  },
+
+  loadMember() {
+    if (!store.getToken()) return
+    api
+      .fetchMemberStatus()
+      .then((status) => {
+        const member = app.applyMemberStatus(status)
+        this.setData({
+          member: member || EMPTY_MEMBER,
+          quota: app.globalData.quota || 0,
+          mockMode: status.mock !== false
+        })
+      })
+      .catch((err) => {
+        if (err && err.code === 20001) {
+          wx.showToast({ title: '登录已失效，请重新登录', icon: 'none' })
+        }
+      })
+  },
+
+  retryPlans() {
+    this.loadPlans()
+  },
+
+  /** 规格对比矩阵：全部按服务端字段生成 */
+  buildCompare(plans) {
     return COMPARE_ROWS.map((row) => ({
       key: row.key,
       name: row.name,
-      cells: this.data.plans.map((plan) => this.planValue(plan, row.key))
+      cells: plans.map((plan) => this.planValue(plan, row.key))
     }))
   },
 
   planValue(plan, key) {
     if (key === 'duration') return plan.duration
-    if (key === 'quota') return (QUOTA_GAIN[plan.id] || 0) + ' 次'
+    if (key === 'quota') return plan.quotaGain + ' 次'
     if (key === 'hd') return '✓'
-    if (key === 'studio') return plan.benefits.join('').indexOf('影棚模板') > -1 ? '✓' : '—'
+    if (key === 'studio') {
+      const text = plan.benefits.join('')
+      return text.indexOf('影棚') > -1 || text.indexOf('虚拟影楼') > -1 ? '✓' : '—'
+    }
     if (key === 'price') return '¥' + plan.price
     return '—'
   },
 
   /* ---------------- F-PAY-01 橱窗 ---------------- */
   pickPlan(e) {
-    const id = e.currentTarget.dataset.id
-    const plan = this.data.plans.find((item) => item.id === id)
+    const code = e.currentTarget.dataset.code
+    const plan = this.data.plans.find((item) => item.code === code)
     if (!plan) return
     if (!app.ensureLogin()) return
     if (!app.ensureAgreement()) return
-    this.setData({ selected: plan, selectedBenefitsText: plan.benefits.join(' / '), showConfirm: true })
+    this.setData({
+      selected: plan,
+      selectedBenefitsText: plan.benefits.join(' / ') || plan.duration,
+      showConfirm: true
+    })
   },
 
   closeConfirm() {
+    if (this.data.paying) return
     this.setData({ showConfirm: false })
   },
 
   payMethodTap() {
-    wx.showToast({ title: '演示环境为模拟支付，不调用微信支付 SDK', icon: 'none' })
+    wx.showToast({
+      title: this.data.mockMode ? '课程验收环境由服务端 mock 结算，不产生真实扣款' : '微信支付',
+      icon: 'none'
+    })
   },
 
-  /* ---------------- F-PAY-02 下单与支付 ---------------- */
+  /* ---------------- F-PAY-02 下单与结算 ---------------- */
   confirmPay() {
     const plan = this.data.selected
     if (!plan || this.data.paying) return
+    if (!app.ensureLogin()) return
+
     this.setData({ paying: true })
-    const orderId = 'AP' + Date.now()
-    const tradeNo = '4200' + String(Date.now()).slice(-12)
-    const order = {
-      id: orderId,
-      planId: plan.id,
-      planName: plan.name,
-      amount: plan.price,
-      status: '已支付',
-      channel: '微信支付',
-      tradeNo,
-      createdAt: new Date().toLocaleString('zh-CN'),
-      delivered: true,
-      refundable: plan.id !== 'PL-P10',
-      refundStatus: '不可退款',
-      quotaGain: QUOTA_GAIN[plan.id] || 0
-    }
-    const expireAt = this.computeExpire(plan)
-    const member = {
-      active: true,
-      planId: plan.id,
-      planName: plan.name,
-      expireAt,
-      benefits: plan.benefits,
-      orderId
-    }
-    // 演示：跳过真实 wx.requestPayment，正式环境由服务端下单 + 支付回调为准
-    setTimeout(() => {
-      store.addOrder(order)
-      store.setMember(member)
-      store.setQuota((app.globalData.quota || 0) + (QUOTA_GAIN[plan.id] || 0))
-      app.refreshGlobal()
-      this.setData({
-        paying: false,
-        showConfirm: false,
-        showResult: true,
-        lastOrder: order,
-        member,
-        quota: app.globalData.quota
+    const userId = (app.globalData.user && app.globalData.user.id) || '0'
+    const idempotentKey = 'u' + userId + '-' + plan.code + '-' + Date.now() + '-' +
+      Math.floor(Math.random() * 1000)
+
+    api
+      .createPayment({ planCode: plan.code, idempotentKey })
+      .then((order) => {
+        if (order.mock) {
+          return api.mockPaySuccess(order.orderNo).then(() => api.queryPaymentOrder(order.orderNo))
+        }
+        if (!order.payment) return api.queryPaymentOrder(order.orderNo)
+        return this.requestWxPayment(order.payment).then(() => this.pollOrder(order.orderNo, 0))
       })
-    }, 1100)
+      .then((view) => this.finishPay(view, plan))
+      .catch((err) => this.payFailed(err))
   },
 
-  computeExpire(plan) {
-    const days = plan.id === 'PL-M' ? 30 : plan.id === 'PL-Q' ? 90 : plan.id === 'PL-Y' ? 365 : 90
-    const date = new Date()
-    date.setDate(date.getDate() + days)
-    const pad = (n) => (n < 10 ? '0' + n : '' + n)
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  requestWxPayment(payment) {
+    return new Promise((resolve, reject) => {
+      wx.requestPayment({
+        timeStamp: payment.timeStamp,
+        nonceStr: payment.nonceStr,
+        package: payment.package,
+        signType: payment.signType || 'RSA',
+        paySign: payment.paySign,
+        success: resolve,
+        fail: (err) => {
+          const message = (err && err.errMsg) || ''
+          reject(new Error(message.indexOf('cancel') > -1 ? '已取消支付' : '支付未完成'))
+        }
+      })
+    })
+  },
+
+  pollOrder(orderNo, attempt) {
+    return api.queryPaymentOrder(orderNo).then((view) => {
+      if (view.status === 2 || view.status > 2 || attempt >= 5) return view
+      return new Promise((resolve) => setTimeout(resolve, 1000))
+        .then(() => this.pollOrder(orderNo, attempt + 1))
+    })
+  },
+
+  finishPay(view, plan) {
+    const member = app.applyPaymentView(view, plan.benefits, plan.planType)
+    const lastOrder = {
+      orderNo: view.orderNo,
+      planName: view.planName,
+      amountText: formatAmount(view.amount),
+      transactionId: view.transactionId || '—',
+      quotaGain: view.quotaGain || 0,
+      paidAt: formatDateTime(view.paidAt || new Date()),
+      mock: !!view.mock
+    }
+    this.setData({
+      paying: false,
+      showConfirm: false,
+      showResult: true,
+      lastOrder,
+      member: member || app.globalData.member || EMPTY_MEMBER,
+      quota: app.globalData.quota || 0
+    })
+  },
+
+  payFailed(err) {
+    this.setData({ paying: false })
+    if (err && err.message === '已取消支付') {
+      wx.showToast({ title: '已取消支付', icon: 'none' })
+      return
+    }
+    wx.showModal({
+      title: '支付未完成',
+      content: (err && err.message) || '请稍后重试，订单不会重复扣款',
+      showCancel: false
+    })
   },
 
   closeResult() {

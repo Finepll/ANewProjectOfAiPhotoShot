@@ -464,17 +464,36 @@ CREATE TABLE `app_studio_template` (
 DROP TABLE IF EXISTS `app_sticker_pack`;
 CREATE TABLE `app_sticker_pack` (
   `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `pack_code`     VARCHAR(32) NOT NULL COMMENT '贴纸包码：STK-01 …'
-  `pack_name`     VARCHAR(64) NOT NULL COMMENT '贴纸包名称'
-  `sticker_count` INT NOT NULL DEFAULT 0 COMMENT '包内贴纸数量'
-  `size_mb`       DECIMAL(8,2) NOT NULL DEFAULT 0 COMMENT '素材包体积'
-  `status`        TINYINT NOT NULL DEFAULT 1 COMMENT '1上架 0下架'
+  `pack_code`     VARCHAR(32) NOT NULL COMMENT '贴纸包码：STK-01 …',
+  `pack_name`     VARCHAR(64) NOT NULL COMMENT '贴纸包名称',
+  `sticker_count` INT NOT NULL DEFAULT 0 COMMENT '包内贴纸数量',
+  `size_mb`       DECIMAL(8,2) NOT NULL DEFAULT 0 COMMENT '素材包体积',
+  `status`        TINYINT NOT NULL DEFAULT 1 COMMENT '1上架 0下架',
   `updated_by`    VARCHAR(64) NOT NULL DEFAULT 'system',
   `created_at`    DATETIME NOT NULL,
   `updated_at`    DATETIME NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_sticker_pack_code` (`pack_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='贴纸素材包（后台维护下发，不含用户数据）';
+
+-- 图像贴纸单张明细：object_key 关联 app_oss_object.file_url 留痕
+DROP TABLE IF EXISTS `app_sticker_item`;
+CREATE TABLE `app_sticker_item` (
+  `id`           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `sticker_code` VARCHAR(32) NOT NULL COMMENT '单张贴纸编号：SK-00 …',
+  `sticker_name` VARCHAR(64) NOT NULL COMMENT '前台展示名称',
+  `object_key`   VARCHAR(300) NOT NULL DEFAULT '' COMMENT 'OSS 对象键',
+  `image_url`    VARCHAR(600) NOT NULL DEFAULT '' COMMENT 'OSS 留痕 URL，服务端按 object_key 解析写入',
+  `sort_no`      INT NOT NULL DEFAULT 0 COMMENT '展示顺序，越小越靠前',
+  `status`       TINYINT NOT NULL DEFAULT 1 COMMENT '1上架 0下架',
+  `updated_by`   VARCHAR(64) NOT NULL DEFAULT 'system',
+  `created_at`   DATETIME NOT NULL,
+  `updated_at`   DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_sticker_item_code` (`sticker_code`),
+  KEY `idx_sticker_item_status_sort` (`status`, `sort_no`),
+  KEY `idx_sticker_item_object_key` (`object_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='图像贴纸单张明细（名称、顺序、OSS URL 与上下架状态）';
 
 DROP TABLE IF EXISTS `app_model_package`;
 CREATE TABLE `app_model_package` (

@@ -30,6 +30,8 @@ public class WebConfig implements WebMvcConfigurer {
                         "/api/user/auth/login",
                         "/api/user/auth/email/code",
                         "/api/user/auth/email/login",
+                        "/api/pay/plans",
+                        "/api/materials/manifest",
                         "/api/admin/auth/login",
                         "/api/pay/wechat/notify"
                 );

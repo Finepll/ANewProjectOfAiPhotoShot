@@ -1,5 +1,6 @@
 {
   "navigationBarTitleText": "AI 照相馆",
+  "enablePullDownRefresh": true,
   "usingComponents": {
     "photo-dialog": "/components/photo-dialog/index"
   }

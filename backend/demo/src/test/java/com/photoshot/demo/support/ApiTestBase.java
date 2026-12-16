@@ -94,6 +94,10 @@ public abstract class ApiTestBase {
         return send("PUT", path, token, body);
     }
 
+    protected ApiResponse delete(String path, String token) {
+        return send("DELETE", path, token, null);
+    }
+
     private ApiResponse send(String method, String path, String token, Object body) {
         try {
             HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))

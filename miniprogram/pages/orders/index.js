@@ -1,13 +1,50 @@
 const app = getApp()
+const api = require('../../utils/request')
 const store = require('../../utils/store')
 
-const FILTERS = ['全部', '已支付', '已关闭', '退款中', '已退款']
-const REASONS = ['重复购买', '功能与描述不符', '误操作下单', '不再需要', '其他原因']
+const FILTERS = ['全部', '待支付', '支付中', '已支付', '已关闭', '退款中', '已退款']
+const REFUND_REASONS = ['误操作下单', '重复购买', '功能与描述不符', '不再需要', '其他原因']
+const EMPTY_MEMBER = { active: false, planCode: '', planName: '', expireAt: '', benefits: [] }
+
+function formatAmount(value) {
+  return Number(value || 0).toFixed(2).replace(/\.00$/, '')
+}
+
+function formatDateTime(value) {
+  if (!value) return ''
+  return String(value).replace('T', ' ').slice(0, 19)
+}
+
+function formatDate(value) {
+  if (!value) return ''
+  return String(value).replace('T', ' ').slice(0, 10)
+}
+
+function mapOrder(item) {
+  return {
+    id: item.orderNo,
+    orderNo: item.orderNo,
+    planCode: item.planCode,
+    planName: item.planName,
+    amount: item.amount,
+    amountText: formatAmount(item.amount),
+    status: item.statusText,
+    statusCode: item.status,
+    channel: item.channel === 'WECHAT' ? '微信支付' : item.channel || '微信支付',
+    tradeNo: item.transactionId || '',
+    createdAt: formatDateTime(item.createdAt),
+    paidAt: formatDateTime(item.paidAt),
+    quotaGain: item.quotaGain || 0,
+    mock: !!item.mock,
+    memberActive: !!item.memberActive,
+    memberExpireAt: formatDate(item.memberExpireAt)
+  }
+}
 
 Page({
   data: {
     tab: 'benefit',
-    member: null,
+    member: EMPTY_MEMBER,
     quota: 0,
     orders: [],
     filters: FILTERS,
@@ -15,42 +52,83 @@ Page({
     filtered: [],
     daysLeft: 0,
     expiring: false,
-    showRefund: false,
-    refundTarget: null,
-    reasons: REASONS,
-    reasonIndex: 0,
-    remark: '',
-    submitting: false
+    remote: false,
+    loading: false,
+    loadError: '',
+    mockMode: true,
+    logged: false
   },
 
   onShow() {
     app.refreshGlobal()
-    this.refresh()
+    this.setData({ logged: !!store.getToken() })
+    this.refreshLocal()
+    this.syncRemote()
   },
 
-  refresh() {
-    const orders = store.getOrders()
-    const member = app.globalData.member
+  refreshLocal() {
+    const member = app.globalData.member || EMPTY_MEMBER
     let daysLeft = 0
-    if (member && member.active && member.expireAt) {
+    if (member.active && member.expireAt) {
       const target = new Date(member.expireAt.replace(/-/g, '/'))
       daysLeft = Math.max(0, Math.ceil((target.getTime() - Date.now()) / 86400000))
     }
-    this.setData(
-      {
-        member,
-        quota: app.globalData.quota,
-        orders,
-        daysLeft,
-        expiring: member && member.active && daysLeft <= 7
-      },
-      () => this.applyFilter()
-    )
+    this.setData({
+      member,
+      quota: app.globalData.quota || 0,
+      daysLeft,
+      expiring: !!member.active && daysLeft <= 7
+    })
+  },
+
+  /** 订单与会员状态全部来自服务端；本地只缓存展示，不作为结算依据 */
+  syncRemote() {
+    if (!store.getToken()) {
+      this.setData({ remote: false, loading: false, orders: [], filtered: [] })
+      return
+    }
+    this.setData({ logged: true })
+    this.setData({ loading: true, loadError: '' })
+    api
+      .listPaymentOrders(50)
+      .then((list) => {
+        const orders = (list || []).map(mapOrder)
+        store.setOrders(orders)
+        this.setData({ orders, remote: true, loading: false }, () => this.applyFilter())
+      })
+      .catch((err) => {
+        this.setData({
+          loading: false,
+          loadError: (err && err.message) || '订单加载失败'
+        })
+        if (err && (err.code === 20001 || err.code === 20002)) {
+          store.clearAccount()
+          app.refreshGlobal()
+          this.refreshLocal()
+        }
+      })
+
+    api
+      .fetchMemberStatus()
+      .then((status) => {
+        app.applyMemberStatus(status)
+        this.setData({ mockMode: status.mock !== false })
+        this.refreshLocal()
+      })
+      .catch(() => {
+        /* 会员状态失败不影响订单列表展示 */
+      })
+  },
+
+  retryLoad() {
+    this.syncRemote()
   },
 
   applyFilter() {
     const filter = this.data.filter
-    const filtered = filter === '全部' ? this.data.orders : this.data.orders.filter((item) => item.status === filter)
+    const filtered = filter === '全部'
+      ? this.data.orders
+      : this.data.orders.filter((item) => item.status === filter)
     this.setData({ filtered })
   },
 
@@ -67,15 +145,39 @@ Page({
     const id = e.currentTarget.dataset.id
     const order = this.data.orders.find((item) => item.id === id)
     if (!order) return
+    if (!order.mock) {
+      wx.showModal({
+        title: '需要重新下单',
+        content: '真实微信支付未保存本次预支付参数，请回到会员页重新下单。',
+        showCancel: false
+      })
+      return
+    }
     wx.showModal({
-      title: '继续支付',
-      content: `订单 ${order.id} · ¥${order.amount}，演示环境不再调起真实支付。`,
-      confirmText: '模拟支付成功',
+      title: '继续支付（模拟）',
+      content: `订单 ${order.orderNo} · ¥${order.amountText}。将由服务端 mock-success 完成结算，不会产生真实扣款。`,
+      confirmText: '模拟支付',
       success: (res) => {
         if (!res.confirm) return
-        store.updateOrder(id, { status: '已支付', delivered: true, tradeNo: '4200' + String(Date.now()).slice(-12) })
-        this.refresh()
-        wx.showToast({ title: '已支付', icon: 'success' })
+        wx.showLoading({ title: '结算中' })
+        api
+          .mockPaySuccess(order.id)
+          .then(() => api.queryPaymentOrder(order.id))
+          .then(() => api.fetchMemberStatus().then((status) => app.applyMemberStatus(status)).catch(() => {}))
+          .then(() => {
+            wx.hideLoading()
+            this.refreshLocal()
+            this.syncRemote()
+            wx.showToast({ title: '已结算', icon: 'success' })
+          })
+          .catch((err) => {
+            wx.hideLoading()
+            wx.showModal({
+              title: '结算失败',
+              content: (err && err.message) || '请稍后重试',
+              showCancel: false
+            })
+          })
       }
     })
   },
@@ -87,9 +189,15 @@ Page({
       content: '未支付订单可随时关闭，关闭后需重新下单。',
       success: (res) => {
         if (!res.confirm) return
-        store.updateOrder(id, { status: '已关闭' })
-        this.refresh()
-        wx.showToast({ title: '订单已关闭', icon: 'none' })
+        api
+          .closePaymentOrder(id)
+          .then(() => {
+            this.syncRemote()
+            wx.showToast({ title: '订单已关闭', icon: 'none' })
+          })
+          .catch((err) => {
+            wx.showToast({ title: (err && err.message) || '关闭失败', icon: 'none' })
+          })
       }
     })
   },
@@ -99,53 +207,47 @@ Page({
     const id = e.currentTarget.dataset.id
     const order = this.data.orders.find((item) => item.id === id)
     if (!order) return
-    if (order.id && order.refundable === false) {
+    if (!order.mock) {
       wx.showModal({
-        title: '不可退款',
-        content: '该规格的权益已使用或本身为按次包，按规则不可退款。',
+        title: '真实退款尚未开放',
+        content: '真实微信退款需配置商户证书与退款回调；课程验收环境请使用 mock 订单进行退款演示。',
         showCancel: false
       })
       return
     }
-    this.setData({ refundTarget: order, showRefund: true, reasonIndex: 0, remark: '' })
-  },
-
-  closeRefund() {
-    this.setData({ showRefund: false })
-  },
-
-  onReason(e) {
-    this.setData({ reasonIndex: Number(e.detail.value) })
-  },
-
-  onRemark(e) {
-    this.setData({ remark: e.detail.value })
-  },
-
-  submitRefund() {
-    const order = this.data.refundTarget
-    if (!order || this.data.submitting) return
-    this.setData({ submitting: true })
-    setTimeout(() => {
-      const gain = order.quotaGain || 0
-      store.updateOrder(order.id, {
-        status: '已退款',
-        refundStatus: '已退款',
-        refundReason: this.data.reasons[this.data.reasonIndex],
-        refundAt: new Date().toLocaleString('zh-CN')
-      })
-      if (gain && app.globalData.quota >= gain) {
-        store.setQuota(app.globalData.quota - gain)
+    wx.showActionSheet({
+      itemList: REFUND_REASONS,
+      success: (pick) => {
+        const reason = REFUND_REASONS[pick.tapIndex] || '其他原因'
+        wx.showModal({
+          title: '确认模拟退款',
+          content: `订单 ${order.orderNo} 将退款 ¥${order.amountText}。系统会回收本单未消费额度并回滚会员时长；不产生真实资金流水，但会写入退款记录。`,
+          confirmText: '确认退款',
+          success: (res) => {
+            if (!res.confirm) return
+            wx.showLoading({ title: '退款中' })
+            api
+              .mockRefundOrder(order.id, { reasonCode: reason, reasonText: reason })
+              .then(() => api.fetchMemberStatus())
+              .then((status) => {
+                app.applyMemberStatus(status)
+                wx.hideLoading()
+                this.refreshLocal()
+                this.syncRemote()
+                wx.showToast({ title: '退款已完成', icon: 'success' })
+              })
+              .catch((err) => {
+                wx.hideLoading()
+                wx.showModal({
+                  title: '退款失败',
+                  content: (err && err.message) || '请稍后重试',
+                  showCancel: false
+                })
+              })
+          }
+        })
       }
-      app.refreshGlobal()
-      this.setData({ submitting: false, showRefund: false })
-      this.refresh()
-      wx.showModal({
-        title: '退款已提交并受理（演示）',
-        content: `订单 ${order.id} 退款 ¥${order.amount}；同步回收未消费权益 ${gain} 次云增强。正式环境退款进度以渠道回调为准。`,
-        showCancel: false
-      })
-    }, 900)
+    })
   },
 
   goMember() {

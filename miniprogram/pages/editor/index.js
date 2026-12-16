@@ -1,7 +1,18 @@
 const app = getApp()
 const mock = require('../../utils/mock')
+const materials = require('../../utils/materials')
 const store = require('../../utils/store')
 const render = require('../../utils/render')
+
+const EMPTY_TEMPLATE = {
+  id: 'DEFAULT',
+  name: '默认影棚',
+  scene: '暂无上架背景',
+  tags: [],
+  size: '',
+  light: '柔光',
+  bg: { type: 'linear', src: '', fallbackSrc: '', from: '#C7D3DB', to: '#A79A8A' }
+}
 
 Page({
   data: {
@@ -41,22 +52,32 @@ Page({
   },
 
   onLoad(query) {
-    const packs = []
-    mock.STICKERS.forEach((item) => {
-      if (packs.indexOf(item.pack) === -1) packs.push(item.pack)
-    })
-    if (!packs.length) packs.push('图像贴纸')
+    const safeQuery = query || {}
+    const packs = ['图像贴纸']
     this.stickerImages = {}
+    this.stickerLoading = {}
     this.bgImage = null
+    this.bgLoadToken = 0
+    this.materialsLoadSeq = 0
+    this.templateQuery = safeQuery
+    const activeTemplate = app.globalData.activeTemplate
     const template =
-      (query.templateId && mock.STUDIO_TEMPLATES.find((item) => item.id === query.templateId)) ||
-      app.globalData.activeTemplate ||
+      (safeQuery.templateId && mock.STUDIO_TEMPLATES.find((item) => item.id === safeQuery.templateId)) ||
+      (activeTemplate && (!safeQuery.templateId || activeTemplate.id === safeQuery.templateId)
+        ? activeTemplate
+        : null) ||
       mock.STUDIO_TEMPLATES[0]
     const theme =
-      (query.themeId && mock.THEME_PACKS.find((item) => item.id === query.themeId)) || mock.THEME_PACKS[0]
+      (safeQuery.themeId && mock.THEME_PACKS.find((item) => item.id === safeQuery.themeId)) ||
+      app.globalData.activeTheme ||
+      mock.THEME_PACKS[0]
+    const pendingSticker = app.globalData.pendingSticker
+    const stickerQueryId = safeQuery.stickerId || (pendingSticker && pendingSticker.id) || ''
     const stickers = []
-    if (query.stickerId) {
-      const sticker = mock.STICKERS.find((item) => item.id === query.stickerId)
+    if (stickerQueryId) {
+      const sticker =
+        (pendingSticker && pendingSticker.id === stickerQueryId ? pendingSticker : null) ||
+        mock.STICKERS.find((item) => item.id === stickerQueryId)
       if (sticker) stickers.push(Object.assign({}, sticker))
     }
     app.globalData.activeTemplate = template
@@ -69,6 +90,7 @@ Page({
       activePack: packs[0],
       selectedSticker: stickers.length ? stickers[0].id : ''
     })
+    this.refreshMaterials(safeQuery)
   },
 
   onReady() {
@@ -80,11 +102,125 @@ Page({
   },
 
   onUnload() {
+    this.materialsLoadSeq = (this.materialsLoadSeq || 0) + 1
+    this.bgLoadToken = (this.bgLoadToken || 0) + 1
     this.canvas = null
     this.ctx = null
     this.image = null
     this.stickerImages = {}
+    this.stickerLoading = {}
     this.bgImage = null
+  },
+
+  /* ---------------- 素材目录（F-SRV-02） ---------------- */
+
+  /** 后端 manifest 为已上架素材源；接口失败时 materials.js 自动回退本地占位素材 */
+  refreshMaterials(query) {
+    const safeQuery = query || {}
+    const seq = (this.materialsLoadSeq || 0) + 1
+    this.materialsLoadSeq = seq
+    materials
+      .loadMaterials(false)
+      .then((data) => {
+        if (seq !== this.materialsLoadSeq) return
+        const templates = data.templates || []
+        const stickers = data.stickers || []
+        const currentTemplate = this.data.template
+        const activeTemplate = app.globalData.activeTemplate
+        let template = null
+        if (safeQuery.templateId) {
+          template = templates.find((item) => item.id === safeQuery.templateId) || null
+        }
+        if (!template && activeTemplate) {
+          template = templates.find((item) => item.id === activeTemplate.id) || null
+        }
+        if (!template && currentTemplate) {
+          template = templates.find((item) => item.id === currentTemplate.id) || null
+        }
+        if (!template && templates.length) {
+          template = templates[0]
+        }
+        if (!template) {
+          template = Object.assign({}, EMPTY_TEMPLATE, { bg: Object.assign({}, EMPTY_TEMPLATE.bg) })
+        }
+
+        const themePacks =
+          this.data.themePacks && this.data.themePacks.length ? this.data.themePacks : mock.THEME_PACKS
+        const theme =
+          (safeQuery.themeId && themePacks.find((item) => item.id === safeQuery.themeId)) ||
+          this.data.activeTheme ||
+          themePacks[0]
+
+        const pending = app.globalData.pendingSticker
+        const stickerQueryId = safeQuery.stickerId || (pending && pending.id) || ''
+        let canvasStickers = (this.data.stickers || []).slice()
+        let requestedStickerId = ''
+        if (stickerQueryId) {
+          const picked =
+            stickers.find((item) => item.id === stickerQueryId) ||
+            (pending && pending.id === stickerQueryId ? Object.assign({}, pending) : null) ||
+            mock.STICKERS.find((item) => item.id === stickerQueryId) ||
+            null
+          if (picked) {
+            const existingIndex = canvasStickers.findIndex((item) => item.id === picked.id)
+            if (existingIndex >= 0) {
+              canvasStickers[existingIndex] = Object.assign({}, canvasStickers[existingIndex], {
+                name: picked.name,
+                image: picked.image,
+                fallbackImage: picked.fallbackImage || '',
+                pack: picked.pack || '图像贴纸',
+                text: picked.text || ''
+              })
+            } else {
+              canvasStickers.push(Object.assign({}, picked))
+            }
+            requestedStickerId = picked.id
+          }
+        }
+        canvasStickers = canvasStickers.map((item) => {
+          const latest = stickers.find((sticker) => sticker.id === item.id)
+          if (!latest) return item
+          return Object.assign({}, item, {
+            name: latest.name,
+            image: latest.image,
+            fallbackImage: latest.fallbackImage || '',
+            pack: latest.pack || item.pack || '图像贴纸',
+            text: latest.text || item.text || ''
+          })
+        })
+
+        if (app.globalData.pendingSticker) app.globalData.pendingSticker = null
+        app.globalData.activeTemplate = template
+        app.globalData.activeTheme = theme
+
+        const selectedStillExists = canvasStickers.some((item) => item.id === this.data.selectedSticker)
+        const selectedSticker =
+          requestedStickerId ||
+          (selectedStillExists
+            ? this.data.selectedSticker
+            : canvasStickers.length
+              ? canvasStickers[canvasStickers.length - 1].id
+              : '')
+        const packs = ['图像贴纸']
+        this.setData(
+          {
+            template,
+            activeTheme: theme,
+            stickers: canvasStickers,
+            selectedSticker,
+            dragTarget: requestedStickerId ? 'sticker' : this.data.dragTarget,
+            stickerLib: stickers,
+            visibleStickers: stickers,
+            stickerPacks: packs,
+            activePack: packs[0]
+          },
+          () => {
+            this.preloadBackground()
+            this.preloadStickerImages()
+          }
+        )
+      })
+      .catch(() => {})
   },
 
   /* ---------------- 画布初始化 ---------------- */
@@ -144,33 +280,73 @@ Page({
   },
 
   /* ---------------- 绘制 ---------------- */
-  /** 背景图先缓存到 Canvas 图片对象，模板切换/首屏绘制时直接合成 */
+  /** 背景图先缓存到 Canvas 图片对象；OSS 主图失败时回退本地占位图，再失败退化为渐变 */
   preloadBackground() {
     const bg = this.data.template && this.data.template.bg
-    if (!this.canvas || !bg || bg.type !== 'image' || !bg.src) return
-    render
-      .loadImage(this.canvas, bg.src)
+    if (!this.canvas || !bg) return
+    this.bgLoadToken = (this.bgLoadToken || 0) + 1
+    const token = this.bgLoadToken
+    this.bgImage = null
+    if (bg.type !== 'image' || !bg.src) {
+      this.paint()
+      return
+    }
+    const canvas = this.canvas
+    const attempted = {}
+    const loadWithFallback = (src) => {
+      attempted[src] = true
+      return render.loadImage(canvas, src).catch((err) => {
+        const fallbackSrc = bg.fallbackSrc
+        if (fallbackSrc && !attempted[fallbackSrc]) return loadWithFallback(fallbackSrc)
+        return Promise.reject(err)
+      })
+    }
+    loadWithFallback(bg.src)
       .then((image) => {
-        if (!this.data.template || this.data.template.bg.src !== bg.src) return
+        if (token !== this.bgLoadToken) return
+        const currentBg = this.data.template && this.data.template.bg
+        if (!currentBg || currentBg.src !== bg.src) return
         this.bgImage = image
         this.paint()
       })
-      .catch(() => {})
+      .catch(() => {
+        if (token !== this.bgLoadToken) return
+        this.bgImage = null
+        this.paint()
+      })
   },
 
-  /** 贴纸是独立 PNG，先缓存到 Canvas 图片对象，拖动时不必反复解码 */
+  /** 贴纸是独立 PNG，先缓存到 Canvas 图片对象；OSS 图片失败时回退本地占位贴纸 */
   preloadStickerImages() {
     if (!this.canvas) return
     this.stickerImages = this.stickerImages || {}
-    mock.STICKERS.forEach((item) => {
-      if (!item.image || this.stickerImages[item.image]) return
-      render
-        .loadImage(this.canvas, item.image)
+    this.stickerLoading = this.stickerLoading || {}
+    const canvas = this.canvas
+    const items = (this.data.stickerLib || []).slice()
+    ;(this.data.stickers || []).forEach((item) => {
+      if (!items.some((lib) => lib.id === item.id)) items.push(item)
+    })
+    items.forEach((item) => {
+      const key = item.image
+      if (!key || this.stickerImages[key] || this.stickerLoading[key]) return
+      this.stickerLoading[key] = true
+      const loadWithFallback = (src) =>
+        render.loadImage(canvas, src).catch((err) => {
+          const fallbackImage = item.fallbackImage
+          if (fallbackImage && fallbackImage !== src) {
+            return render.loadImage(canvas, fallbackImage)
+          }
+          return Promise.reject(err)
+        })
+      loadWithFallback(key)
         .then((image) => {
-          this.stickerImages[item.image] = image
-          this.paint()
+          this.stickerImages[key] = image
+          if (this.canvas === canvas) this.paint()
         })
         .catch(() => {})
+        .then(() => {
+          delete this.stickerLoading[key]
+        })
     })
   },
   paint() {
@@ -299,17 +475,20 @@ Page({
   },
   switchPack(e) {
     const pack = e.currentTarget.dataset.pack
+    const lib = this.data.stickerLib || []
     this.setData({
       activePack: pack,
-      visibleStickers: pack === '全部' ? mock.STICKERS : mock.STICKERS.filter((item) => item.pack === pack)
+      visibleStickers: pack === '全部' ? lib : lib.filter((item) => item.pack === pack)
     })
   },
   addSticker(e) {
     const item = this.data.stickerLib.find((s) => s.id === e.currentTarget.dataset.id)
+    if (!item) return
     const stickers = this.data.stickers.concat([Object.assign({}, item)])
-    this.setData({ stickers, selectedSticker: item.id, dragTarget: 'sticker', showStickerSheet: false }, () =>
+    this.setData({ stickers, selectedSticker: item.id, dragTarget: 'sticker', showStickerSheet: false }, () => {
+      this.preloadStickerImages()
       this.paint()
-    )
+    })
   },
   selectSticker(e) {
     this.setData({ selectedSticker: e.currentTarget.dataset.id, dragTarget: 'sticker' }, () => this.paint())
@@ -326,6 +505,37 @@ Page({
   },
   usePersonDrag() {
     this.setData({ dragTarget: 'person' }, () => this.paint())
+  },
+
+  /** 已添加贴纸缩略图加载失败：优先换本地占位图，再失败显示名称 */
+  onCanvasStickerImageError(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const item = this.data.stickers[index]
+    if (!item) return
+    const image = item.fallbackImage && item.image !== item.fallbackImage ? item.fallbackImage : ''
+    this.setData({ [`stickers[${index}].image`]: image }, () => {
+      this.preloadStickerImages()
+      this.paint()
+    })
+  },
+
+  /** 贴纸库图片加载失败：同步更新 visibleStickers、stickerLib 与已添加元素 */
+  onLibImageError(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const item = this.data.visibleStickers[index]
+    if (!item) return
+    const image = item.fallbackImage && item.image !== item.fallbackImage ? item.fallbackImage : ''
+    const patch = { [`visibleStickers[${index}].image`]: image }
+    const libIndex = (this.data.stickerLib || []).findIndex((sticker) => sticker.id === item.id)
+    if (libIndex >= 0) patch[`stickerLib[${libIndex}].image`] = image
+    const stickers = (this.data.stickers || []).map((sticker) =>
+      sticker.id === item.id ? Object.assign({}, sticker, { image }) : sticker
+    )
+    patch.stickers = stickers
+    this.setData(patch, () => {
+      this.preloadStickerImages()
+      this.paint()
+    })
   },
 
   /* ---------------- 图层（F-EDT-03） ---------------- */

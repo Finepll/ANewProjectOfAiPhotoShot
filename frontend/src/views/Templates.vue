@@ -3,16 +3,24 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import ChartBox from '../components/ChartBox.vue'
+import AssetUploadField from '../components/AssetUploadField.vue'
 import { confirmHighRisk, skippedHint } from '../utils/confirm'
-import { nextId, todayStamp, appendAudit } from '../mock'
-import { getTemplatesOverview } from '../api/admin'
+import {
+  getTemplatesOverview,
+  createTemplate,
+  updateTemplate,
+  updateTemplateStatus,
+  deleteTemplate,
+  createStickerItem,
+  updateStickerItem,
+  updateStickerItemStatus,
+  deleteStickerItem
+} from '../api/admin'
 import { usePolicyStore } from '../stores/policy'
-import { useAuthStore } from '../stores/auth'
 
 /* 版本记录留痕时长与「操作审计」页共用同一份策略 */
 const policy = usePolicyStore()
 /* 审计条目记操作人，从登录态取 */
-const auth = useAuthStore()
 import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, barGradient } from '../utils/chartTheme'
 
 const activeTab = ref('bg')
@@ -25,10 +33,12 @@ const category = ref('全部')
 const onlyOffline = ref(false)
 
 const specList = ref([])
-const stickerList = ref([])
+const stickerItemList = ref([])
 const themeList = ref([])
 const specStatus = ref([])
 const loading = ref(false)
+const brokenCovers = reactive(new Set())
+const pendingIds = reactive(new Set())
 
 async function load() {
   loading.value = true
@@ -37,9 +47,10 @@ async function load() {
     list.value = data.templates || []
     templateCategories.value = data.templateCategories || ['全部']
     specList.value = data.idSpecs || []
-    stickerList.value = data.stickers || []
+    stickerItemList.value = data.stickerItems || []
     themeList.value = data.themePacks || []
     specStatus.value = data.specStatus || []
+    brokenCovers.clear()
   } catch (err) {
     ElMessage.error(err.message || '模板数据加载失败')
   } finally {
@@ -68,7 +79,12 @@ const copyrightRisk = computed(() =>
   [...list.value, ...themeList.value].filter((item) => item.copyright?.includes('待补充'))
 )
 
-const dialog = reactive({ visible: false, mode: 'create', form: {} })
+function emptyUpload() {
+  return { status: 'idle', progress: 0, objectKey: '', previewUrl: '', fileName: '', error: '' }
+}
+
+const dialog = reactive({ visible: false, mode: 'create', form: {}, upload: emptyUpload(), busy: false })
+const stickerDialog = reactive({ visible: false, mode: 'create', form: {}, upload: emptyUpload(), busy: false })
 
 /* 封面配色的四个档位，与 .tpl-card__cover--0~3 的渐变一一对应。给名称是为了让色块按钮
    有个可读的说明——一个不含文字的色块，悬停和读屏都问不出它是什么颜色。 */
@@ -104,85 +120,158 @@ function openCreate() {
     blur: true,
     stylize: false,
     status: false,
-    tags: []
+    tags: [],
+    sort: 10
   }
+  dialog.upload = emptyUpload()
+  dialog.busy = false
   dialog.visible = true
+}
+
+function openStickerCreate() {
+  stickerDialog.mode = 'create'
+  stickerDialog.form = {
+    id: '',
+    name: '',
+    sort: (stickerItemList.value.length + 1) * 10,
+    status: true
+  }
+  stickerDialog.upload = emptyUpload()
+  stickerDialog.busy = false
+  stickerDialog.visible = true
 }
 
 function openEdit(row) {
   dialog.mode = 'edit'
-  dialog.form = { ...row }
+  dialog.form = {
+    id: row.id,
+    name: row.name || '',
+    category: row.category || '虚拟影楼',
+    theme: row.theme || '',
+    size: Number(row.size) || 0,
+    copyright: row.copyright || '自有设计',
+    spec: row.spec || '',
+    assets: row.assets || '',
+    cover: Number(row.cover) || 0,
+    blur: !!row.blur,
+    stylize: !!row.stylize,
+    status: !!row.status,
+    tags: Array.isArray(row.tags) ? [...row.tags] : [],
+    sort: Number(row.sort) || 0
+  }
+  dialog.upload = row.previewKey
+    ? {
+        status: row.previewUrl ? 'success' : 'idle',
+        progress: row.previewUrl ? 100 : 0,
+        objectKey: row.previewKey || '',
+        previewUrl: row.previewUrl || '',
+        fileName: '',
+        error: ''
+      }
+    : emptyUpload()
+  dialog.busy = false
   dialog.visible = true
 }
 
-function submitDialog() {
+function openStickerEdit(row) {
+  stickerDialog.mode = 'edit'
+  stickerDialog.form = {
+    id: row.id,
+    name: row.name || '',
+    sort: Number(row.sort) || 0,
+    status: !!row.status
+  }
+  stickerDialog.upload = row.objectKey
+    ? {
+        status: row.imageUrl ? 'success' : 'idle',
+        progress: row.imageUrl ? 100 : 0,
+        objectKey: row.objectKey || '',
+        previewUrl: row.imageUrl || '',
+        fileName: '',
+        error: ''
+      }
+    : emptyUpload()
+  stickerDialog.busy = false
+  stickerDialog.visible = true
+}
+
+async function submitDialog() {
+  if (dialog.busy) return
   if (!dialog.form.name) {
     ElMessage.warning('请填写模板名称')
     return
   }
-  /* 证件照的能力位在保存时再强制归零一次。表单里已由 watch 保证，但这是报告 B 线的
-     硬约束（成品须可用于正式场合），不该只靠一个 watch 活着——将来表单结构调整、
-     watch 被挪走时，这里还兜得住 */
-  if (dialog.form.category === '证件照') {
-    dialog.form.blur = false
-    dialog.form.stylize = false
+  if (dialog.upload?.status === 'uploading') {
+    ElMessage.warning('封面图片还在上传，请稍候')
+    return
   }
-  if (dialog.form.copyright.includes('待补充')) {
+  if (dialog.upload?.status !== 'success' || !dialog.upload?.objectKey) {
+    ElMessage.warning('请先上传封面图片，上传成功后再保存')
+    return
+  }
+  if (dialog.form.status && dialog.form.copyright.includes('待补充')) {
     ElMessage.warning('版权来源未登记，不允许上架（对应 F-ADM-01 合规校验）')
     return
   }
-  if (dialog.mode === 'create') {
-    /* 新建的模板沿用 TPL-6xxx 段：只在该段内取最大号 +1，
-       原先用列表长度推号，删掉一条再新增就会撞上已存在的编号。 */
-    const custom = list.value.filter((item) => item.id.startsWith('TPL-6'))
-    list.value.unshift({
-      ...dialog.form,
-      id: nextId('TPL-', custom, 6000),
-      updated: todayStamp().slice(0, 10),
-      tags: dialog.form.tags?.length ? dialog.form.tags : ['新建']
-    })
-    /* 提示要跟着表单里的「上架状态」开关走：原先无论开关在哪一边，
-       都固定提示「默认处于下架状态」，可列表里新记录已经显示「已上架」。 */
-    ElMessage.success(
-      dialog.form.status
-        ? '模板已创建并上架'
-        : '模板已创建，默认处于下架状态，需登记版权后上架'
-    )
-  } else {
-    const index = list.value.findIndex((item) => item.id === dialog.form.id)
-    if (index > -1) list.value[index] = { ...dialog.form }
-    ElMessage.success('模板信息已更新')
+
+  const idPhoto = dialog.form.category === '证件照'
+  const payload = {
+    templateCode: dialog.mode === 'edit' ? dialog.form.id : '',
+    templateName: dialog.form.name.trim(),
+    category: dialog.form.category,
+    sceneDesc: dialog.form.theme || '',
+    tags: dialog.form.tags || [],
+    bundleVersion: 'V1',
+    bundleSizeMb: Number(dialog.form.size) || 0,
+    previewKey: dialog.upload.objectKey,
+    copyrightSource: dialog.form.copyright,
+    specText: dialog.form.spec || '',
+    assetDesc: dialog.form.assets || '',
+    supportBlur: idPhoto ? false : !!dialog.form.blur,
+    supportStylize: idPhoto ? false : !!dialog.form.stylize,
+    coverTone: Number(dialog.form.cover) || 0,
+    sortNo: Number(dialog.form.sort) || 0,
+    status: !!dialog.form.status
   }
-  dialog.visible = false
+
+  dialog.busy = true
+  try {
+    if (dialog.mode === 'create') {
+      await createTemplate(payload)
+      ElMessage.success(dialog.form.status ? '模板已创建并上架' : '模板已创建（下架状态）')
+    } else {
+      await updateTemplate(dialog.form.id, payload)
+      ElMessage.success('模板信息已更新')
+    }
+    dialog.visible = false
+    await load()
+  } catch (err) {
+    ElMessage.error(err.message || '模板保存失败')
+  } finally {
+    dialog.busy = false
+  }
 }
 
-function toggleStatus(row) {
+async function toggleStatus(row) {
   const target = list.value.find((item) => item.id === row.id) || row
-  /* 开关已经先翻了，target.status 是新值：true = 这次是上架 */
-  const action = target.status ? '上架' : '下架'
-  if (target.status && target.copyright.includes('待补充')) {
+  const nextStatus = !!target.status
+  if (nextStatus && target.copyright?.includes('待补充')) {
     target.status = false
     ElMessage.error('版权来源未登记，已阻止上架')
-    /* 被拦下的操作也要留痕，并且记成「失败」——审计页的结果筛选就是给这类事用的：
-       事后要能查出「谁试过把一个没有版权来源的素材上架」。 */
-    appendAudit({
-      operator: auth.admin,
-      type: '模板上下架',
-      target: `${target.id} ${target.name}`,
-      detail: '尝试上架被拦截：版权来源未登记，素材保持下架',
-      result: '失败'
-    })
     return
   }
-  /* 报告 I-01：「上下架与变更需记录操作人与时间」。删除也归这一档——
-     报告的措辞把「上下架」与「变更」并成一类留痕对象，枚举里不另开一格。 */
-  appendAudit({
-    operator: auth.admin,
-    type: '模板上下架',
-    target: `${target.id} ${target.name}`,
-    detail: `上下架状态 ${target.status ? '下架 → 上架' : '上架 → 下架'}，版权来源：${target.copyright}，体积 ${target.size} MB`
-  })
-  ElMessage.success(`「${target.name}」已${action}`)
+  if (pendingIds.has(`tpl:${target.id}`)) return
+  pendingIds.add(`tpl:${target.id}`)
+  try {
+    await updateTemplateStatus(target.id, { status: nextStatus ? 1 : 0, reason: '' })
+    ElMessage.success(`「${target.name}」已${nextStatus ? '上架' : '下架'}`)
+    await load()
+  } catch (err) {
+    target.status = !nextStatus
+    ElMessage.error(err.message || '模板状态更新失败')
+  } finally {
+    pendingIds.delete(`tpl:${target.id}`)
+  }
 }
 
 async function removeRow(row) {
@@ -199,14 +288,88 @@ async function removeRow(row) {
     { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
   )
   if (!ok) return
-  list.value = list.value.filter((item) => item.id !== row.id)
-  appendAudit({
-    operator: auth.admin,
-    type: '模板上下架',
-    target: `${row.id} ${row.name}`,
-    detail: `删除模板（无历史工程引用），版权来源：${row.copyright}`
-  })
-  ElMessage.success(`模板已删除${skippedHint(skipped)}`)
+  try {
+    await deleteTemplate(row.id, '后台删除')
+    ElMessage.success(`模板已删除${skippedHint(skipped)}`)
+    await load()
+  } catch (err) {
+    ElMessage.error(err.message || '模板删除失败')
+  }
+}
+
+async function submitStickerDialog() {
+  if (stickerDialog.busy) return
+  if (!stickerDialog.form.name) {
+    ElMessage.warning('请填写贴纸名称')
+    return
+  }
+  if (stickerDialog.upload?.status === 'uploading') {
+    ElMessage.warning('贴纸图片还在上传，请稍候')
+    return
+  }
+  if (stickerDialog.upload?.status !== 'success' || !stickerDialog.upload?.objectKey) {
+    ElMessage.warning('请先上传贴纸图片，上传成功后再保存')
+    return
+  }
+  const payload = {
+    stickerCode: stickerDialog.mode === 'edit' ? stickerDialog.form.id : '',
+    stickerName: stickerDialog.form.name.trim(),
+    objectKey: stickerDialog.upload.objectKey,
+    sortNo: Number(stickerDialog.form.sort) || 0,
+    status: !!stickerDialog.form.status
+  }
+  stickerDialog.busy = true
+  try {
+    if (stickerDialog.mode === 'create') {
+      await createStickerItem(payload)
+      ElMessage.success('贴纸已创建')
+    } else {
+      await updateStickerItem(stickerDialog.form.id, payload)
+      ElMessage.success('贴纸信息已更新')
+    }
+    stickerDialog.visible = false
+    await load()
+  } catch (err) {
+    ElMessage.error(err.message || '贴纸保存失败')
+  } finally {
+    stickerDialog.busy = false
+  }
+}
+
+async function toggleStickerStatus(row) {
+  const nextStatus = !!row.status
+  if (pendingIds.has(`stk:${row.id}`)) return
+  pendingIds.add(`stk:${row.id}`)
+  try {
+    await updateStickerItemStatus(row.id, { status: nextStatus ? 1 : 0, reason: '' })
+    ElMessage.success(`「${row.name}」已${nextStatus ? '上架' : '下架'}`)
+    await load()
+  } catch (err) {
+    row.status = !nextStatus
+    ElMessage.error(err.message || '贴纸状态更新失败')
+  } finally {
+    pendingIds.delete(`stk:${row.id}`)
+  }
+}
+
+async function removeSticker(row) {
+  const { ok, skipped } = await confirmHighRisk(
+    `确认删除贴纸「${row.name}」？删除后小程序端将立即不可见。`,
+    '删除贴纸',
+    { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
+  )
+  if (!ok) return
+  try {
+    await deleteStickerItem(row.id, '后台删除')
+    ElMessage.success(`贴纸已删除${skippedHint(skipped)}`)
+    await load()
+  } catch (err) {
+    ElMessage.error(err.message || '贴纸删除失败')
+  }
+}
+
+function markCoverError(id) {
+  brokenCovers.add(id)
 }
 
 function toggleSpec(row) {
@@ -280,9 +443,13 @@ const specUsageOption = computed(() => ({
           <el-icon><component :is="view === 'card' ? 'List' : 'Grid'" /></el-icon>
           <span style="margin-left: 6px">{{ view === 'card' ? '表格视图' : '卡片视图' }}</span>
         </el-button>
-        <el-button type="primary" @click="openCreate">
+        <el-button v-if="activeTab === 'bg'" type="primary" @click="openCreate">
           <el-icon><Plus /></el-icon>
-          <span style="margin-left: 6px">新增素材</span>
+          <span style="margin-left: 6px">新增模板</span>
+        </el-button>
+        <el-button v-else-if="activeTab === 'sticker'" type="primary" @click="openStickerCreate">
+          <el-icon><Plus /></el-icon>
+          <span style="margin-left: 6px">新增贴纸</span>
         </el-button>
       </template>
     </PageHeader>
@@ -315,7 +482,14 @@ const specUsageOption = computed(() => ({
             <!-- 封面取模板自己的 cover 档位，不再按列表下标轮换：下标会随关键词、分类、
                  上下架筛选整体重排，同一个模板换个筛选条件就变一次颜色，那不是「封面」 -->
             <div class="tpl-card__cover" :class="`tpl-card__cover--${row.cover}`">
-              <el-icon :size="26"><PictureRounded /></el-icon>
+              <img
+                v-if="row.previewUrl && !brokenCovers.has(row.id)"
+                class="tpl-card__cover-img"
+                :src="row.previewUrl"
+                :alt="row.name"
+                @error="markCoverError(row.id)"
+              />
+              <el-icon v-else :size="26"><PictureRounded /></el-icon>
               <span class="tpl-card__cat">{{ row.category }}</span>
               <span class="tpl-card__size mono">{{ row.size }} MB</span>
             </div>
@@ -354,6 +528,19 @@ const specUsageOption = computed(() => ({
 
         <el-table v-else :data="filtered" stripe style="width: 100%">
           <el-table-column prop="id" label="编号" width="120" />
+          <el-table-column label="封面" width="82">
+            <template #default="{ row }">
+              <div class="tpl-thumb">
+                <img
+                  v-if="row.previewUrl && !brokenCovers.has(row.id)"
+                  :src="row.previewUrl"
+                  :alt="row.name"
+                  @error="markCoverError(row.id)"
+                />
+                <el-icon v-else><PictureRounded /></el-icon>
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column prop="name" label="模板名称" min-width="180" show-overflow-tooltip />
           <el-table-column prop="category" label="分类" width="110" />
           <el-table-column prop="spec" label="规格 / 引导" min-width="170" />
@@ -457,20 +644,48 @@ const specUsageOption = computed(() => ({
 
       <!-- ============ 图像贴纸 ============ -->
       <el-tab-pane label="图像贴纸" name="sticker" lazy>
-        <el-table :data="stickerList" stripe>
-          <el-table-column prop="id" label="编号" width="110" />
-          <el-table-column prop="name" label="素材包" min-width="140" />
-          <el-table-column prop="pack" label="素材分类" min-width="140" />
-          <el-table-column prop="count" label="数量" width="90" />
-          <el-table-column prop="size" label="体积" width="100">
-            <template #default="{ row }"><span class="mono">{{ row.size }} MB</span></template>
-          </el-table-column>
-          <el-table-column prop="updated" label="更新时间" width="120" />
-          <el-table-column label="状态" width="130">
+        <div class="ap-toolbar panel-toolbar">
+          <span class="ap-muted">单张图像贴纸明细：名称、顺序、OSS URL 与上下架状态，小程序只读取已上架项。</span>
+          <span class="ap-muted ap-toolbar--right">共 {{ stickerItemList.length }} 张</span>
+        </div>
+        <el-table :data="stickerItemList" stripe>
+          <el-table-column label="预览" width="92">
             <template #default="{ row }">
-              <el-switch v-model="row.status" size="small" active-text="上架" inactive-text="下架" inline-prompt />
+              <div class="sticker-thumb">
+                <el-image
+                  v-if="row.imageUrl"
+                  :src="row.imageUrl"
+                  :preview-src-list="[row.imageUrl]"
+                  preview-teleported
+                  fit="contain"
+                />
+                <el-icon v-else><PictureRounded /></el-icon>
+              </div>
             </template>
           </el-table-column>
+          <el-table-column prop="id" label="编号" width="100" />
+          <el-table-column prop="name" label="名称" min-width="140" />
+          <el-table-column prop="sort" label="顺序" width="80" align="center" />
+          <el-table-column prop="imageUrl" label="OSS URL" min-width="260" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="mono">{{ row.imageUrl || '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="updated" label="更新时间" width="120" />
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }">
+              <el-switch v-model="row.status" size="small" @change="toggleStickerStatus(row)" />
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="140" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="openStickerEdit(row)">编辑</el-button>
+              <el-button link type="danger" @click="removeSticker(row)">删除</el-button>
+            </template>
+          </el-table-column>
+          <template #empty>
+            <el-empty description="暂无贴纸明细，点击右上角新增贴纸" />
+          </template>
         </el-table>
       </el-tab-pane>
 
@@ -509,10 +724,25 @@ const specUsageOption = computed(() => ({
     </el-tabs>
 
     <!-- 新增 / 编辑弹窗 -->
-    <el-dialog v-model="dialog.visible" :title="dialog.mode === 'create' ? '新增素材' : '编辑素材'" width="560px">
+    <el-dialog
+      v-model="dialog.visible"
+      :title="dialog.mode === 'create' ? '新增模板' : '编辑模板'"
+      width="720px"
+      top="6vh"
+      destroy-on-close
+    >
       <el-form :model="dialog.form" label-width="96px">
         <el-form-item label="素材名称" required>
           <el-input v-model="dialog.form.name" placeholder="例如：暖光影棚 · 米色幕布" />
+        </el-form-item>
+        <el-form-item label="封面图片" required>
+          <AssetUploadField
+            v-model:upload="dialog.upload"
+            category="BACKGROUND"
+            biz-type="STUDIO_TEMPLATE"
+            :biz-id="dialog.mode === 'edit' ? dialog.form.id : ''"
+            hint="上传后写入 app_oss_object，保存时把 objectKey 写入模板 preview_key；支持 JPG / PNG / WebP，最大 10MB"
+          />
         </el-form-item>
         <el-form-item label="所属分类">
           <el-select v-model="dialog.form.category" style="width: 100%">
@@ -521,6 +751,17 @@ const specUsageOption = computed(() => ({
         </el-form-item>
         <el-form-item label="主题 / 风格">
           <el-input v-model="dialog.form.theme" placeholder="例如：暖调影棚" />
+        </el-form-item>
+        <el-form-item label="标签">
+          <el-select
+            v-model="dialog.form.tags"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            placeholder="输入后回车添加，例如：写真、商务"
+            style="width: 100%"
+          />
         </el-form-item>
         <el-form-item label="规格说明">
           <el-input v-model="dialog.form.spec" placeholder="例如：1080×1440 引导框 / 25×35mm" />
@@ -531,6 +772,10 @@ const specUsageOption = computed(() => ({
         <el-form-item label="素材体积">
           <el-input-number v-model="dialog.form.size" :min="0.1" :max="40" :step="0.5" />
           <span class="ap-muted" style="margin-left: 10px">MB，端侧包内下发预算 15 MB</span>
+        </el-form-item>
+        <el-form-item label="展示顺序">
+          <el-input-number v-model="dialog.form.sort" :min="0" :max="99999" :step="10" />
+          <span class="ap-muted" style="margin-left: 10px">数值越小越靠前</span>
         </el-form-item>
         <el-form-item label="版权来源">
           <el-select v-model="dialog.form.copyright" style="width: 100%">
@@ -573,7 +818,48 @@ const specUsageOption = computed(() => ({
       </el-form>
       <template #footer>
         <el-button @click="dialog.visible = false">取消</el-button>
-        <el-button type="primary" @click="submitDialog">保存</el-button>
+        <el-button type="primary" :loading="dialog.busy" @click="submitDialog">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 新增 / 编辑单张图像贴纸 -->
+    <el-dialog
+      v-model="stickerDialog.visible"
+      :title="stickerDialog.mode === 'create' ? '新增图像贴纸' : '编辑图像贴纸'"
+      width="660px"
+      top="8vh"
+      destroy-on-close
+    >
+      <el-form :model="stickerDialog.form" label-width="96px">
+        <el-form-item label="贴纸图片" required>
+          <AssetUploadField
+            v-model:upload="stickerDialog.upload"
+            category="STICKER"
+            biz-type="STICKER_ITEM"
+            :biz-id="stickerDialog.mode === 'edit' ? stickerDialog.form.id : ''"
+            shape="square"
+            hint="透明 PNG 贴纸；上传后写入 app_oss_object，保存时记录 objectKey 与 URL"
+          />
+        </el-form-item>
+        <el-form-item label="贴纸名称" required>
+          <el-input v-model="stickerDialog.form.name" placeholder="例如：图像贴纸 08" />
+        </el-form-item>
+        <el-form-item label="展示顺序">
+          <el-input-number v-model="stickerDialog.form.sort" :min="0" :max="99999" :step="1" />
+          <span class="ap-muted" style="margin-left: 10px">数值越小越靠前</span>
+        </el-form-item>
+        <el-form-item label="上架状态">
+          <el-switch
+            v-model="stickerDialog.form.status"
+            active-text="上架"
+            inactive-text="下架"
+            inline-prompt
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="stickerDialog.visible = false">取消</el-button>
+        <el-button type="primary" :loading="stickerDialog.busy" @click="submitStickerDialog">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -610,6 +896,50 @@ const specUsageOption = computed(() => ({
   place-items: center;
   color: rgba(255, 255, 255, 0.92);
   transition: transform 0.35s ease;
+}
+
+.tpl-card__cover-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tpl-thumb,
+.sticker-thumb {
+  width: 58px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--c-border);
+  background: #f4f6f6;
+  color: var(--c-text-mute);
+}
+
+.sticker-thumb {
+  width: 62px;
+  height: 62px;
+  background:
+    linear-gradient(45deg, #eef2f2 25%, transparent 25%),
+    linear-gradient(-45deg, #eef2f2 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #eef2f2 75%),
+    linear-gradient(-45deg, transparent 75%, #eef2f2 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+}
+
+.tpl-thumb img,
+.sticker-thumb img,
+.sticker-thumb :deep(.el-image) {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tpl-thumb img {
+  object-fit: cover;
 }
 
 .tpl-card:hover .tpl-card__cover {

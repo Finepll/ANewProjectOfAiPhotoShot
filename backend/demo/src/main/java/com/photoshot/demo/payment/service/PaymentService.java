@@ -8,6 +8,8 @@ import com.photoshot.demo.payment.dao.PaymentOrderDao;
 import com.photoshot.demo.payment.dao.UserMemberDao;
 import com.photoshot.demo.payment.dao.WxUserDao;
 import com.photoshot.demo.payment.dto.CreatePaymentRequest;
+import com.photoshot.demo.payment.dto.MemberPlanView;
+import com.photoshot.demo.payment.dto.MemberStatusView;
 import com.photoshot.demo.payment.dto.PaymentOrderView;
 import com.photoshot.demo.payment.entity.MemberPlan;
 import com.photoshot.demo.payment.entity.PaymentOrder;
@@ -22,6 +24,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
@@ -47,6 +50,81 @@ public class PaymentService {
     private final PaymentSettlementService settlementService;
     private final WxPayGateway gateway;
     private final ObjectMapper objectMapper;
+
+    /* ---------------- 规格与会员状态 ---------------- */
+
+    /** 已上架规格，按推荐与序号排序。 */
+    public List<MemberPlanView> plans() {
+        return planDao.listActive().stream().map(this::planView).toList();
+    }
+
+    /** 当前会员状态：无有效会员返回 active=false，但额度仍实时返回。 */
+    public MemberStatusView memberStatus(long userId) {
+        LocalDateTime now = LocalDateTime.now();
+        UserMember member = memberDao.findActive(userId, now).orElse(null);
+        int balance = quotaService.balanceOf(userId);
+        if (member == null) {
+            return new MemberStatusView(false, null, null, null, null, null, 0, balance,
+                    List.of(), gateway.isMock());
+        }
+        JsonNode snapshot = readSnapshot(member.getPlanSnapshot());
+        String planName = snapshot.path("planName").asString("");
+        if (planName.isBlank()) {
+            planName = snapshot.path("name").asString(member.getPlanCode());
+        }
+        List<String> benefits = benefits(snapshot.path("benefits"));
+        if (benefits.isEmpty()) {
+            benefits = planDao.findByCode(member.getPlanCode())
+                    .map(plan -> benefits(plan.getBenefitsJson()))
+                    .orElse(List.of());
+        }
+        int daysLeft = 0;
+        if (member.getExpireAt() != null) {
+            long minutes = Duration.between(now, member.getExpireAt()).toMinutes();
+            daysLeft = (int) Math.max(0, Math.ceil(minutes / 1440.0));
+        }
+        return new MemberStatusView(true, member.getPlanCode(), planName, member.getEffectiveAt(),
+                member.getExpireAt(), member.getOrderNo(), daysLeft, balance, benefits, gateway.isMock());
+    }
+
+    private MemberPlanView planView(MemberPlan plan) {
+        String durationText = plan.getPlanType() != null && plan.getPlanType() == 2
+                ? plan.getQuotaGain() + " 次额度 · 长期有效"
+                : "有效 " + plan.getDurationDays() + " 天";
+        return new MemberPlanView(
+                plan.getPlanCode(),
+                plan.getPlanName(),
+                plan.getPlanType() == null ? 1 : plan.getPlanType(),
+                plan.getPrice(),
+                plan.getOriginPrice(),
+                plan.getDurationDays() == null ? 0 : plan.getDurationDays(),
+                durationText,
+                plan.getQuotaGain() == null ? 0 : plan.getQuotaGain(),
+                plan.getModelTier(),
+                plan.getExportMaxEdge() == null ? 0 : plan.getExportMaxEdge(),
+                benefits(plan.getBenefitsJson()),
+                plan.getTag() == null ? "" : plan.getTag(),
+                plan.getRecommend() != null && plan.getRecommend() == 1
+        );
+    }
+
+    private List<String> benefits(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return List.of(objectMapper.readValue(json, String[].class));
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private List<String> benefits(JsonNode node) {
+        if (node == null || !node.isArray()) return List.of();
+        try {
+            return List.of(objectMapper.readValue(node.toString(), String[].class));
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
 
     /* ---------------- openid ---------------- */
 
@@ -329,6 +407,7 @@ public class PaymentService {
         map.put("quotaGain", plan.getQuotaGain());
         map.put("modelTier", plan.getModelTier());
         map.put("exportMaxEdge", plan.getExportMaxEdge());
+        map.put("benefits", benefits(plan.getBenefitsJson()));
         try {
             return objectMapper.writeValueAsString(map);
         } catch (Exception e) {

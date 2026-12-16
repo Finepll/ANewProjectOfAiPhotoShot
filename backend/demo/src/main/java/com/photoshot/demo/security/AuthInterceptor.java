@@ -4,6 +4,8 @@ import tools.jackson.databind.ObjectMapper;
 import com.photoshot.demo.common.ApiResult;
 import com.photoshot.demo.common.BizException;
 import com.photoshot.demo.common.ErrorCodes;
+import com.photoshot.demo.user.dao.AppUserDao;
+import com.photoshot.demo.user.entity.AppUser;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +30,7 @@ public class AuthInterceptor implements HandlerInterceptor {
     private static final String PREFIX = "Bearer ";
 
     private final JwtService jwtService;
+    private final AppUserDao appUserDao;
     private final ObjectMapper objectMapper;
 
     @Override
@@ -48,6 +51,17 @@ public class AuthInterceptor implements HandlerInterceptor {
             }
             if (!adminApi && loginUser.isAdmin()) {
                 throw BizException.of(ErrorCodes.NO_PERMISSION, "请使用用户端登录态访问该接口");
+            }
+            if (!adminApi) {
+                AppUser user = appUserDao.findById(loginUser.id()).orElse(null);
+                if (user == null) {
+                    throw BizException.of(ErrorCodes.UNAUTHORIZED, "账号不存在，请重新登录");
+                }
+                if (user.isBanned()) {
+                    String reason = user.getBanReason() == null || user.getBanReason().isBlank()
+                            ? "账号存在违规使用记录" : user.getBanReason();
+                    throw BizException.of(ErrorCodes.USER_BANNED, "账号已被限制使用：" + reason);
+                }
             }
             AuthContext.set(loginUser);
             return true;
