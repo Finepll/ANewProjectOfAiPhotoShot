@@ -1,4 +1,14 @@
 const store = require('./utils/store')
+const api = require('./utils/request')
+
+function emptyMember() {
+  return { active: false, planCode: '', planName: '', expireAt: '', benefits: [] }
+}
+
+function dateOnly(value) {
+  if (!value) return ''
+  return String(value).replace('T', ' ').slice(0, 10)
+}
 
 App({
   globalData: {
@@ -17,16 +27,20 @@ App({
     // 最近一次导出的成品（用于 result 页）
     lastResult: null,
     // 余额/额度（演示数据，正式环境由服务端下发）
-    quota: 0
+    quota: 0,
+    // 会员状态（服务端 /api/pay/member 为准，本地只做缓存）
+    member: { active: false, planCode: '', planName: '', expireAt: '', benefits: [] }
   },
 
   onLaunch() {
     store.ensureSeed()
     this.refreshGlobal()
+    this.syncRemoteAccount()
   },
 
   onShow() {
     this.refreshGlobal()
+    this.syncRemoteAccount()
   },
 
   refreshGlobal() {
@@ -39,6 +53,71 @@ App({
     this.globalData.privacy = privacy
     this.globalData.quota = store.getQuota()
     this.globalData.member = member
+  },
+
+  /** 服务端会员状态 → 本机缓存；额度也一并以服务端为准 */
+  applyMemberStatus(status) {
+    if (!status) return null
+    const member = {
+      active: !!status.active,
+      planCode: status.planCode || '',
+      planName: status.planName || '',
+      effectiveAt: dateOnly(status.effectiveAt),
+      expireAt: dateOnly(status.expireAt),
+      orderNo: status.orderNo || '',
+      benefits: Array.isArray(status.benefits) ? status.benefits : [],
+      daysLeft: status.daysLeft || 0
+    }
+    store.setMember(member)
+    if (typeof status.quotaBalance === 'number') store.setQuota(status.quotaBalance)
+    this.refreshGlobal()
+    return member
+  },
+
+  /** 支付订单视图 → 本机会员与额度（只在服务端结算成功后调用） */
+  applyPaymentView(view, benefits, planType) {
+    if (!view) return null
+    const current = store.getMember() || emptyMember()
+    let member = current
+    // 单次包（planType=2）不改变会员身份，只增加额度
+    if (view.memberActive && planType !== 2) {
+      const samePlan = current.planCode === view.planCode
+      member = {
+        active: true,
+        planCode: view.planCode,
+        planName: view.memberPlanName || view.planName || current.planName,
+        expireAt: dateOnly(view.memberExpireAt),
+        orderNo: view.orderNo,
+        benefits: benefits && benefits.length ? benefits : samePlan ? current.benefits || [] : []
+      }
+      store.setMember(member)
+    }
+    if (typeof view.quotaBalance === 'number') store.setQuota(view.quotaBalance)
+    this.refreshGlobal()
+    return member
+  },
+
+  /** 启动/回前台时同步服务端资料与会员状态；失败不阻塞页面 */
+  syncRemoteAccount() {
+    if (!store.getToken()) return Promise.resolve(null)
+    const now = Date.now()
+    if (this._lastSyncAt && now - this._lastSyncAt < 5000) return Promise.resolve(null)
+    this._lastSyncAt = now
+    return api
+      .fetchMe()
+      .then((data) => {
+        store.applyProfile(data)
+        this.refreshGlobal()
+        return api.fetchMemberStatus()
+      })
+      .then((status) => this.applyMemberStatus(status))
+      .catch((err) => {
+        if (err && (err.code === 20001 || err.code === 20002)) {
+          store.clearAccount()
+          this.refreshGlobal()
+        }
+        return null
+      })
   },
 
   /** 需要登录态的页面在 onShow 里调用，未登录返回 false */

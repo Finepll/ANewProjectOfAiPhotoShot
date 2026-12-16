@@ -1,5 +1,6 @@
 {
   "navigationBarTitleText": "模板市场",
+  "enablePullDownRefresh": true,
   "usingComponents": {
     "photo-dialog": "/components/photo-dialog/index"
   }

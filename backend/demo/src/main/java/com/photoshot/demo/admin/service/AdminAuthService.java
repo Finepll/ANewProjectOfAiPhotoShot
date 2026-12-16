@@ -36,6 +36,8 @@ import java.util.List;
 public class AdminAuthService {
 
     public static final String ROLE_SUPER_ADMIN = "SUPER_ADMIN";
+    public static final String ROLE_OPS = "OPS";
+    public static final String ROLE_AUDITOR = "AUDITOR";
 
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -229,6 +231,17 @@ public class AdminAuthService {
         return current;
     }
 
+    /** 运营写操作：超级管理员与运营专员可用，审计员只读不写。 */
+    public LoginUser requireOperator() {
+        LoginUser current = AuthContext.require();
+        assertPasswordChanged(current);
+        if (!current.isAdmin()
+                || (!current.hasRole(ROLE_SUPER_ADMIN) && !current.hasRole(ROLE_OPS))) {
+            throw BizException.of(ErrorCodes.NO_PERMISSION, "该操作需要超级管理员或运营专员权限");
+        }
+        return current;
+    }
+
     /**
      * 分配制账号的安全闸门：首次登录（或被重置密码后）必须先改密，才能使用后台管理能力。
      * 只靠前端拦截会被绕过，因此这里做一次服务端校验。
@@ -247,7 +260,7 @@ public class AdminAuthService {
     private void requireSuperAdminOrAuditor() {
         LoginUser current = AuthContext.require();
         assertPasswordChanged(current);
-        if (!current.isAdmin() || (!current.hasRole(ROLE_SUPER_ADMIN) && !current.hasRole("AUDITOR"))) {
+        if (!current.isAdmin() || (!current.hasRole(ROLE_SUPER_ADMIN) && !current.hasRole(ROLE_AUDITOR))) {
             throw BizException.of(ErrorCodes.NO_PERMISSION, "该操作需要超级管理员或审计员权限");
         }
     }

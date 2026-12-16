@@ -12,6 +12,7 @@ import com.photoshot.demo.admin.read.AdminReadDao.OrderRow;
 import com.photoshot.demo.admin.read.AdminReadDao.PlanRow;
 import com.photoshot.demo.admin.read.AdminReadDao.QuotaFlowRow;
 import com.photoshot.demo.admin.read.AdminReadDao.RefundRow;
+import com.photoshot.demo.admin.read.AdminReadDao.StickerItemRow;
 import com.photoshot.demo.admin.read.AdminReadDao.StickerPackRow;
 import com.photoshot.demo.admin.read.AdminReadDao.TemplateRow;
 import com.photoshot.demo.admin.read.AdminReadDao.UserRow;
@@ -140,6 +141,7 @@ public class AdminReadService {
         List<TemplateRow> templates = dao.listTemplates();
         List<IdSpecRow> specs = dao.listIdSpecs();
         List<StickerPackRow> stickers = dao.listStickerPacks();
+        List<StickerItemRow> stickerItems = dao.listStickerItems();
         List<ModelPackageRow> packages = dao.listModelPackages();
 
         List<Map<String, Object>> templateRows = templates.stream().map(t -> map(
@@ -148,7 +150,8 @@ public class AdminReadService {
                 "updated", t.updatedAt() == null ? "—" : t.updatedAt().format(DATE),
                 "spec", t.specText(), "tags", splitTags(t.tags()), "referenced", t.referencedCount(),
                 "cover", t.coverTone(), "assets", t.assetDesc(), "blur", t.supportBlur() == 1,
-                "stylize", t.supportStylize() == 1
+                "stylize", t.supportStylize() == 1, "previewKey", t.previewKey(),
+                "previewUrl", t.previewUrl(), "coverUrl", t.previewUrl(), "sort", t.sortNo()
         )).toList();
 
         List<Map<String, Object>> specRows = specs.stream().map(s -> map(
@@ -160,6 +163,12 @@ public class AdminReadService {
         List<Map<String, Object>> stickerRows = stickers.stream().map(s -> map(
                 "id", s.code(), "name", s.name(), "pack", "图像贴纸", "count", s.stickerCount(),
                 "size", s.sizeMb(), "status", s.status() == 1,
+                "updated", s.updatedAt() == null ? "—" : s.updatedAt().format(DATE)
+        )).toList();
+
+        List<Map<String, Object>> stickerItemRows = stickerItems.stream().map(s -> map(
+                "id", s.code(), "name", s.name(), "objectKey", s.objectKey(), "imageUrl", s.imageUrl(),
+                "url", s.imageUrl(), "sort", s.sortNo(), "status", s.status() == 1,
                 "updated", s.updatedAt() == null ? "—" : s.updatedAt().format(DATE)
         )).toList();
 
@@ -181,7 +190,8 @@ public class AdminReadService {
         );
 
         return map("templates", templateRows, "templateCategories", categories, "idSpecs", specRows,
-                "stickers", stickerRows, "themePacks", packageRows, "specStatus", specStatus);
+                "stickers", stickerRows, "stickerItems", stickerItemRows, "themePacks", packageRows,
+                "specStatus", specStatus);
     }
 
     public Map<String, Object> users() {
@@ -284,6 +294,11 @@ public class AdminReadService {
             String grant = p.type() == 1 ? p.durationDays() + " 天" : p.quotaGain() + " 张";
             String duration = p.type() == 1 ? p.durationDays() + " 天" : "计次包";
             return map(
+                    "planCode", p.code(), "planName", p.name(), "planType", p.type(),
+                    "durationDays", p.durationDays(), "quotaGain", p.quotaGain(),
+                    "modelTier", p.modelTier(),
+                    "tier", "HIGH".equalsIgnoreCase(p.modelTier()) ? "超级会员" : "普通会员",
+                    "exportMaxEdge", p.exportMaxEdge(), "tag", p.tag(),
                     "id", p.code(), "name", p.name(), "type", p.type() == 1 ? "订阅" : "计次",
                     "price", p.price(), "origin", p.originPrice(), "duration", duration, "grant", grant,
                     "status", p.status() == 1, "effectAt", format(p.effectiveAt()),

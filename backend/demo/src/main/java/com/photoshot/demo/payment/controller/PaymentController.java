@@ -2,8 +2,12 @@ package com.photoshot.demo.payment.controller;
 
 import com.photoshot.demo.common.ApiResult;
 import com.photoshot.demo.payment.dto.CreatePaymentRequest;
+import com.photoshot.demo.payment.dto.MemberPlanView;
+import com.photoshot.demo.payment.dto.MemberStatusView;
+import com.photoshot.demo.payment.dto.MockRefundRequest;
 import com.photoshot.demo.payment.dto.PaymentOrderView;
 import com.photoshot.demo.payment.dto.WxOpenidRequest;
+import com.photoshot.demo.payment.service.PaymentRefundService;
 import com.photoshot.demo.payment.service.PaymentService;
 import com.photoshot.demo.security.AuthContext;
 import jakarta.validation.Valid;
@@ -26,6 +30,19 @@ import java.util.Map;
 public class PaymentController {
 
     private final PaymentService paymentService;
+    private final PaymentRefundService paymentRefundService;
+
+    /** 会员规格橱窗：价格、权益与赠送额度由服务端数据库下发。 */
+    @GetMapping("/plans")
+    public ApiResult<List<MemberPlanView>> plans() {
+        return ApiResult.ok(paymentService.plans());
+    }
+
+    /** 当前用户的会员状态与剩余额度。 */
+    @GetMapping("/member")
+    public ApiResult<MemberStatusView> member() {
+        return ApiResult.ok(paymentService.memberStatus(AuthContext.requireUserId()));
+    }
 
     /** wx.login 的 code 换 openid 并绑定当前用户。 */
     @PostMapping("/wechat/openid")
@@ -64,5 +81,16 @@ public class PaymentController {
     @PostMapping("/orders/{orderNo}/close")
     public ApiResult<PaymentOrderView> close(@PathVariable String orderNo) {
         return ApiResult.ok(paymentService.close(AuthContext.requireUserId(), orderNo));
+    }
+
+    /** 本地开发专用：mock 模式下立即退款并回收会员时长与未消费额度。 */
+    @PostMapping("/orders/{orderNo}/mock-refund")
+    public ApiResult<PaymentOrderView> mockRefund(@PathVariable String orderNo,
+                                                  @Valid @RequestBody(required = false) MockRefundRequest request) {
+        long userId = AuthContext.requireUserId();
+        paymentRefundService.refundMock(userId, orderNo,
+                request == null ? null : request.reasonCode(),
+                request == null ? null : request.reasonText());
+        return ApiResult.ok(paymentService.query(userId, orderNo));
     }
 }

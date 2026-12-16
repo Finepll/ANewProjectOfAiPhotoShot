@@ -232,6 +232,100 @@ CREATE TABLE app_daily_stat (
   CONSTRAINT uk_stat_date UNIQUE (stat_date)
 );
 
+-- =====================================================================
+-- 资源下发子集（模板 / 贴纸明细 / 证件照规格 / 模型包）
+-- =====================================================================
+DROP TABLE IF EXISTS app_studio_template;
+CREATE TABLE app_studio_template (
+  id                BIGINT AUTO_INCREMENT PRIMARY KEY,
+  template_code     VARCHAR(32) NOT NULL,
+  template_name     VARCHAR(64) NOT NULL,
+  category          VARCHAR(32) NOT NULL,
+  scene_desc        VARCHAR(120) NOT NULL DEFAULT '',
+  tags              VARCHAR(120) NOT NULL DEFAULT '',
+  bundle_version    VARCHAR(16) NOT NULL DEFAULT 'V1',
+  bundle_size_mb    DECIMAL(8,2) NOT NULL DEFAULT 0,
+  preview_key       VARCHAR(200) NOT NULL DEFAULT '',
+  copyright_source  VARCHAR(64) NOT NULL DEFAULT '自有设计',
+  spec_text         VARCHAR(120) NOT NULL DEFAULT '',
+  asset_desc        VARCHAR(200) NOT NULL DEFAULT '',
+  support_blur      TINYINT NOT NULL DEFAULT 1,
+  support_stylize   TINYINT NOT NULL DEFAULT 0,
+  cover_tone        TINYINT NOT NULL DEFAULT 0,
+  referenced_count  INT NOT NULL DEFAULT 0,
+  sort_no           INT NOT NULL DEFAULT 0,
+  status            TINYINT NOT NULL DEFAULT 1,
+  updated_by        VARCHAR(64) NOT NULL DEFAULT 'system',
+  created_at        DATETIME NOT NULL,
+  updated_at        DATETIME NOT NULL,
+  CONSTRAINT uk_studio_template_code UNIQUE (template_code)
+);
+
+DROP TABLE IF EXISTS app_sticker_pack;
+CREATE TABLE app_sticker_pack (
+  id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+  pack_code     VARCHAR(32) NOT NULL,
+  pack_name     VARCHAR(64) NOT NULL,
+  sticker_count INT NOT NULL DEFAULT 0,
+  size_mb       DECIMAL(8,2) NOT NULL DEFAULT 0,
+  status        TINYINT NOT NULL DEFAULT 1,
+  updated_by    VARCHAR(64) NOT NULL DEFAULT 'system',
+  created_at    DATETIME NOT NULL,
+  updated_at    DATETIME NOT NULL,
+  CONSTRAINT uk_sticker_pack_code UNIQUE (pack_code)
+);
+
+DROP TABLE IF EXISTS app_sticker_item;
+CREATE TABLE app_sticker_item (
+  id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+  sticker_code VARCHAR(32) NOT NULL,
+  sticker_name VARCHAR(64) NOT NULL,
+  object_key   VARCHAR(300) NOT NULL DEFAULT '',
+  image_url    VARCHAR(600) NOT NULL DEFAULT '',
+  sort_no      INT NOT NULL DEFAULT 0,
+  status       TINYINT NOT NULL DEFAULT 1,
+  updated_by   VARCHAR(64) NOT NULL DEFAULT 'system',
+  created_at   DATETIME NOT NULL,
+  updated_at   DATETIME NOT NULL,
+  CONSTRAINT uk_sticker_item_code UNIQUE (sticker_code)
+);
+
+DROP TABLE IF EXISTS app_id_spec;
+CREATE TABLE app_id_spec (
+  id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+  spec_code  VARCHAR(24) NOT NULL,
+  spec_name  VARCHAR(32) NOT NULL,
+  size_mm    VARCHAR(24) NOT NULL DEFAULT '',
+  size_px    VARCHAR(24) NOT NULL DEFAULT '',
+  head_ratio DECIMAL(4,2) NOT NULL DEFAULT 0.60,
+  usage_tags VARCHAR(120) NOT NULL DEFAULT '',
+  formal     TINYINT NOT NULL DEFAULT 0,
+  sort_no    INT NOT NULL DEFAULT 0,
+  status     TINYINT NOT NULL DEFAULT 1,
+  version    INT NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  CONSTRAINT uk_id_spec_code UNIQUE (spec_code)
+);
+
+DROP TABLE IF EXISTS app_model_package;
+CREATE TABLE app_model_package (
+  id             BIGINT AUTO_INCREMENT PRIMARY KEY,
+  package_code   VARCHAR(48) NOT NULL,
+  package_name   VARCHAR(64) NOT NULL,
+  capability     VARCHAR(32) NOT NULL,
+  version        VARCHAR(16) NOT NULL,
+  size_mb        DECIMAL(8,2) NOT NULL DEFAULT 0,
+  download_url   VARCHAR(300) NOT NULL DEFAULT '',
+  checksum       CHAR(64) NOT NULL DEFAULT '',
+  bundle_in_app  TINYINT NOT NULL DEFAULT 0,
+  gray_percent   INT NOT NULL DEFAULT 100,
+  status         TINYINT NOT NULL DEFAULT 1,
+  created_at     DATETIME NOT NULL,
+  updated_at     DATETIME NOT NULL,
+  CONSTRAINT uk_model_pkg_code_ver UNIQUE (package_code, version)
+);
+
 DROP TABLE IF EXISTS app_oss_object;
 CREATE TABLE app_oss_object (
   id            BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -251,4 +345,93 @@ CREATE TABLE app_oss_object (
   uploader_id   BIGINT       NOT NULL DEFAULT 0,
   created_at    DATETIME     NOT NULL,
   CONSTRAINT uk_oss_bucket_key UNIQUE (bucket, object_key)
+);
+
+-- =====================================================================
+-- 会员与支付（H2 子集：支撑 mock 下单 → 服务端结算 → 查单/会员状态）
+-- =====================================================================
+DROP TABLE IF EXISTS app_member_plan;
+CREATE TABLE app_member_plan (
+  id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+  plan_code       VARCHAR(32) NOT NULL,
+  plan_name       VARCHAR(64) NOT NULL,
+  plan_type       TINYINT NOT NULL DEFAULT 1,
+  price           DECIMAL(10,2) NOT NULL,
+  origin_price    DECIMAL(10,2) NOT NULL DEFAULT 0,
+  duration_days   INT NOT NULL DEFAULT 0,
+  quota_gain      INT NOT NULL DEFAULT 0,
+  model_tier      VARCHAR(32) NOT NULL DEFAULT 'STANDARD',
+  export_max_edge INT NOT NULL DEFAULT 2400,
+  benefits_json   CLOB NULL,
+  upgrade_policy  VARCHAR(64) NOT NULL DEFAULT '不支持折算升级',
+  tag             VARCHAR(16) NOT NULL DEFAULT '',
+  recommend       TINYINT NOT NULL DEFAULT 0,
+  status          TINYINT NOT NULL DEFAULT 1,
+  version         INT NOT NULL DEFAULT 1,
+  effective_at    DATETIME NULL,
+  updated_by      VARCHAR(64) NOT NULL DEFAULT 'system',
+  created_at      DATETIME NOT NULL,
+  updated_at      DATETIME NOT NULL,
+  CONSTRAINT uk_plan_code UNIQUE (plan_code)
+);
+
+DROP TABLE IF EXISTS app_user_member;
+CREATE TABLE app_user_member (
+  id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id       BIGINT NOT NULL,
+  plan_code     VARCHAR(32) NOT NULL,
+  plan_snapshot CLOB NOT NULL,
+  status        TINYINT NOT NULL DEFAULT 1,
+  effective_at  DATETIME NOT NULL,
+  expire_at     DATETIME NULL,
+  order_no      VARCHAR(40) NOT NULL,
+  created_at    DATETIME NOT NULL,
+  updated_at    DATETIME NOT NULL
+);
+
+DROP TABLE IF EXISTS app_order;
+CREATE TABLE app_order (
+  id               BIGINT AUTO_INCREMENT PRIMARY KEY,
+  order_no         VARCHAR(40) NOT NULL,
+  user_id          BIGINT NOT NULL,
+  plan_code        VARCHAR(32) NOT NULL,
+  plan_snapshot    CLOB NOT NULL,
+  amount           DECIMAL(10,2) NOT NULL,
+  discount_amount  DECIMAL(10,2) NOT NULL DEFAULT 0,
+  status           TINYINT NOT NULL DEFAULT 0,
+  channel          VARCHAR(16) NOT NULL DEFAULT 'WECHAT',
+  channel_trade_no VARCHAR(64) NULL,
+  prepay_id        VARCHAR(64) NULL,
+  idempotent_key   VARCHAR(64) NULL,
+  paid_at          DATETIME NULL,
+  closed_at        DATETIME NULL,
+  expire_at        DATETIME NULL,
+  refund_status    TINYINT NOT NULL DEFAULT 0,
+  abnormal         TINYINT NOT NULL DEFAULT 0,
+  quota_gain       INT NOT NULL DEFAULT 0,
+  created_at       DATETIME NOT NULL,
+  updated_at       DATETIME NOT NULL,
+  CONSTRAINT uk_order_no UNIQUE (order_no),
+  CONSTRAINT uk_order_idem UNIQUE (idempotent_key)
+);
+
+DROP TABLE IF EXISTS app_refund;
+CREATE TABLE app_refund (
+  id                BIGINT AUTO_INCREMENT PRIMARY KEY,
+  refund_no         VARCHAR(40) NOT NULL,
+  order_no          VARCHAR(40) NOT NULL,
+  user_id           BIGINT NOT NULL,
+  amount            DECIMAL(10,2) NOT NULL,
+  reason_code       VARCHAR(32) NOT NULL,
+  reason_text       VARCHAR(300) NOT NULL DEFAULT '',
+  status            TINYINT NOT NULL DEFAULT 1,
+  reject_reason     VARCHAR(300) NULL,
+  used_benefit      TINYINT NOT NULL DEFAULT 0,
+  quota_recycled    INT NOT NULL DEFAULT 0,
+  channel_refund_no VARCHAR(64) NULL,
+  audit_admin_id    BIGINT NULL,
+  audit_at          DATETIME NULL,
+  created_at        DATETIME NOT NULL,
+  updated_at        DATETIME NOT NULL,
+  CONSTRAINT uk_refund_no UNIQUE (refund_no)
 );

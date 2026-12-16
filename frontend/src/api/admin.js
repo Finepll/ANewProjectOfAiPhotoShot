@@ -73,6 +73,41 @@ export function getTemplatesOverview() {
   return request({ url: '/admin/templates', method: 'get' })
 }
 
+/** 模板新增 / 编辑：previewKey 必须是已通过 /admin/files/upload 留痕的 objectKey */
+export function createTemplate(data) {
+  return request({ url: '/admin/templates', method: 'post', data })
+}
+
+export function updateTemplate(templateCode, data) {
+  return request({ url: `/admin/templates/${encodeURIComponent(templateCode)}`, method: 'put', data })
+}
+
+export function updateTemplateStatus(templateCode, data) {
+  return request({ url: `/admin/templates/${encodeURIComponent(templateCode)}/status`, method: 'put', data })
+}
+
+export function deleteTemplate(templateCode, reason = '') {
+  return request({ url: `/admin/templates/${encodeURIComponent(templateCode)}`, method: 'delete', params: { reason } })
+}
+
+/* ---------------- 单张图像贴纸明细 ---------------- */
+
+export function createStickerItem(data) {
+  return request({ url: '/admin/stickers', method: 'post', data })
+}
+
+export function updateStickerItem(stickerCode, data) {
+  return request({ url: `/admin/stickers/${encodeURIComponent(stickerCode)}`, method: 'put', data })
+}
+
+export function updateStickerItemStatus(stickerCode, data) {
+  return request({ url: `/admin/stickers/${encodeURIComponent(stickerCode)}/status`, method: 'put', data })
+}
+
+export function deleteStickerItem(stickerCode, reason = '') {
+  return request({ url: `/admin/stickers/${encodeURIComponent(stickerCode)}`, method: 'delete', params: { reason } })
+}
+
 export function getUsersOverview() {
   return request({ url: '/admin/users', method: 'get' })
 }
@@ -81,16 +116,68 @@ export function getUserQuotaFlows(userId) {
   return request({ url: `/admin/users/${userId}/quota-flows`, method: 'get' })
 }
 
+/** 用户封禁 / 解封：status=0 封禁，status=1 解封 */
+export function updateUserStatus(userId, data) {
+  return request({ url: `/admin/users/${userId}/status`, method: 'put', data })
+}
+
+/** 人工调整额度：delta 正数发放、负数扣减；后端生成流水号并写审计 */
+export function adjustUserQuota(userId, data) {
+  return request({ url: `/admin/users/${userId}/quota`, method: 'put', data })
+}
+
 export function getMemberPlansOverview() {
   return request({ url: '/admin/member/plans', method: 'get' })
+}
+
+export function createMemberPlan(data) {
+  return request({ url: '/admin/member/plans', method: 'post', data })
+}
+
+export function updateMemberPlan(planCode, data) {
+  return request({ url: `/admin/member/plans/${planCode}`, method: 'put', data })
+}
+
+export function updateMemberPlanStatus(planCode, data) {
+  return request({ url: `/admin/member/plans/${planCode}/status`, method: 'put', data })
+}
+
+export function deleteMemberPlan(planCode, reason = '') {
+  return request({ url: `/admin/member/plans/${planCode}`, method: 'delete', params: { reason } })
+}
+
+/** 管理端素材上传：返回 objectKey 与已写入 app_oss_object 的 url */
+export function uploadAdminAsset(file, { category = 'BACKGROUND', bizType = '', bizId = '', onUploadProgress } = {}) {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('category', category)
+  form.append('bizType', bizType)
+  form.append('bizId', bizId)
+  return request({
+    url: '/admin/files/upload',
+    method: 'post',
+    data: form,
+    timeout: 60000,
+    onUploadProgress
+  })
 }
 
 export function getMemberOrdersOverview() {
   return request({ url: '/admin/member/orders', method: 'get' })
 }
 
+/** 订单人工补发：只补缺失权益，已入账订单会被后端拒绝 */
+export function redeliverMemberOrder(orderNo, data) {
+  return request({ url: `/admin/member/orders/${orderNo}/redeliver`, method: 'post', data })
+}
+
 export function getMemberRefundsOverview() {
   return request({ url: '/admin/member/refunds', method: 'get' })
+}
+
+/** 退款审批：action=APPROVE|REJECT，驳回理由与审批意见必填 */
+export function reviewMemberRefund(refundNo, data) {
+  return request({ url: `/admin/member/refunds/${refundNo}/review`, method: 'post', data })
 }
 
 export function getCloudTasksOverview() {

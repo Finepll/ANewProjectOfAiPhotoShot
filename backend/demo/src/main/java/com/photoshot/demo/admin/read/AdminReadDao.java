@@ -23,7 +23,8 @@ public class AdminReadDao {
     private final JdbcTemplate jdbc;
 
     public record TemplateRow(String code, String name, String category, String sceneDesc, String tags,
-                              String bundleVersion, BigDecimal sizeMb, String previewKey, int sortNo, int status,
+                              String bundleVersion, BigDecimal sizeMb, String previewKey, String previewUrl,
+                              int sortNo, int status,
                               String copyrightSource, String specText, String assetDesc, int supportBlur,
                               int supportStylize, int coverTone, int referencedCount, LocalDateTime updatedAt) {
     }
@@ -34,6 +35,10 @@ public class AdminReadDao {
 
     public record StickerPackRow(String code, String name, int stickerCount, BigDecimal sizeMb, int status,
                                  LocalDateTime updatedAt) {
+    }
+
+    public record StickerItemRow(String code, String name, String objectKey, String imageUrl, int sortNo,
+                                 int status, LocalDateTime updatedAt) {
     }
 
     public record ModelPackageRow(String code, String name, String capability, String version, BigDecimal sizeMb,
@@ -87,14 +92,20 @@ public class AdminReadDao {
     }
 
     public List<TemplateRow> listTemplates() {
-        return jdbc.query("SELECT template_code, template_name, category, scene_desc, tags, bundle_version, "
-                        + "bundle_size_mb, preview_key, sort_no, status, copyright_source, spec_text, asset_desc, "
-                        + "support_blur, support_stylize, cover_tone, referenced_count, updated_at "
-                        + "FROM app_studio_template ORDER BY sort_no, id",
+        return jdbc.query("SELECT t.template_code, t.template_name, t.category, t.scene_desc, t.tags, "
+                        + "t.bundle_version, t.bundle_size_mb, t.preview_key, "
+                        + "COALESCE(o.file_url, '') AS preview_url, t.sort_no, t.status, "
+                        + "t.copyright_source, t.spec_text, t.asset_desc, t.support_blur, t.support_stylize, "
+                        + "t.cover_tone, t.referenced_count, t.updated_at "
+                        + "FROM app_studio_template t "
+                        + "LEFT JOIN app_oss_object o ON o.id = (SELECT MAX(o2.id) FROM app_oss_object o2 "
+                        + "WHERE o2.object_key = t.preview_key) "
+                        + "ORDER BY t.sort_no, t.id",
                 (rs, rowNum) -> new TemplateRow(
                         rs.getString("template_code"), rs.getString("template_name"), rs.getString("category"),
                         rs.getString("scene_desc"), rs.getString("tags"), rs.getString("bundle_version"),
-                        rs.getBigDecimal("bundle_size_mb"), rs.getString("preview_key"), rs.getInt("sort_no"),
+                        rs.getBigDecimal("bundle_size_mb"), rs.getString("preview_key"),
+                        rs.getString("preview_url"), rs.getInt("sort_no"),
                         rs.getInt("status"), rs.getString("copyright_source"), rs.getString("spec_text"),
                         rs.getString("asset_desc"), rs.getInt("support_blur"), rs.getInt("support_stylize"),
                         rs.getInt("cover_tone"), rs.getInt("referenced_count"), time(rs, "updated_at")));
@@ -114,6 +125,18 @@ public class AdminReadDao {
                 (rs, rowNum) -> new StickerPackRow(rs.getString("pack_code"), rs.getString("pack_name"),
                         rs.getInt("sticker_count"), rs.getBigDecimal("size_mb"), rs.getInt("status"),
                         time(rs, "updated_at")));
+    }
+
+    public List<StickerItemRow> listStickerItems() {
+        return jdbc.query("SELECT s.sticker_code, s.sticker_name, s.object_key, "
+                        + "COALESCE(o.file_url, s.image_url) AS image_url, s.sort_no, s.status, s.updated_at "
+                        + "FROM app_sticker_item s "
+                        + "LEFT JOIN app_oss_object o ON o.id = (SELECT MAX(o2.id) FROM app_oss_object o2 "
+                        + "WHERE o2.object_key = s.object_key) "
+                        + "ORDER BY s.sort_no, s.id",
+                (rs, rowNum) -> new StickerItemRow(rs.getString("sticker_code"), rs.getString("sticker_name"),
+                        rs.getString("object_key"), rs.getString("image_url"), rs.getInt("sort_no"),
+                        rs.getInt("status"), time(rs, "updated_at")));
     }
 
     public List<ModelPackageRow> listModelPackages() {
@@ -167,7 +190,7 @@ public class AdminReadDao {
     public List<PlanRow> listPlans() {
         return jdbc.query("SELECT plan_code, plan_name, plan_type, price, origin_price, duration_days, quota_gain, "
                         + "model_tier, export_max_edge, benefits_json, upgrade_policy, tag, recommend, status, "
-                        + "effective_at FROM app_member_plan ORDER BY id",
+                        + "effective_at FROM app_member_plan WHERE plan_code IN ('PL-STD', 'PL-HIGH') ORDER BY id",
                 (rs, rowNum) -> new PlanRow(rs.getString("plan_code"), rs.getString("plan_name"),
                         rs.getInt("plan_type"), rs.getBigDecimal("price"), rs.getBigDecimal("origin_price"),
                         rs.getInt("duration_days"), rs.getInt("quota_gain"), rs.getString("model_tier"),

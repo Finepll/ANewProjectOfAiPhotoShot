@@ -87,12 +87,12 @@ INSERT INTO `app_member_plan`
    `upgrade_policy`,
    `export_max_edge`,`benefits_json`,`tag`,`recommend`,`status`,`version`,`effective_at`,`updated_by`,`created_at`,`updated_at`)
 VALUES
-  ('PL-M','月卡',1,19.00,29.00,30,20,'STANDARD',
-   '按剩余天数折算 50%',2400,JSON_ARRAY('每日 5 张免费额度','高清无水印导出','端侧模型包全量下发'),'尝鲜',0,1,1,NOW(),'system',NOW(),NOW()),
+  ('PL-STD','普通会员',1,19.00,29.00,30,20,'STANDARD',
+   '按剩余天数折算 50%',2400,JSON_ARRAY('每日 5 张免费额度','高清无水印导出','虚拟影楼基础背景'),'基础',0,1,1,NOW(),'system',NOW(),NOW()),
   ('PL-Q','季卡',1,49.00,87.00,90,60,'STANDARD',
    '按剩余天数折算 60%',3200,JSON_ARRAY('每日 5 张免费额度','高清无水印导出','影棚模板全解锁','云增强 20 次/月'),'推荐',1,1,1,NOW(),'system',NOW(),NOW()),
-  ('PL-Y','年卡',1,149.00,348.00,365,240,'HIGH',
-   '按剩余天数折算 70%',4096,JSON_ARRAY('每日 5 张免费额度','高清无水印导出','影棚模板全解锁','云增强 20 次/月','新主题包优先体验'),'最划算',0,1,1,NOW(),'system',NOW(),NOW()),
+  ('PL-HIGH','超级会员',1,49.00,99.00,30,80,'HIGH',
+   '按剩余天数折算 70%',4096,JSON_ARRAY('每日 5 张免费额度','高清无水印导出','影楼全部背景模板','风格化主题包全解锁','优先生成队列'),'推荐',1,1,1,NOW(),'system',NOW(),NOW()),
   ('PL-P10','单次包 · 10 张',2,9.90,19.90,0,10,'STANDARD',
    '不支持折算升级',2400,JSON_ARRAY('10 张云增强额度','高清无水印导出'),'按次',0,1,1,NOW(),'system',NOW(),NOW())
 ON DUPLICATE KEY UPDATE `plan_name` = VALUES(`plan_name`), `price` = VALUES(`price`),

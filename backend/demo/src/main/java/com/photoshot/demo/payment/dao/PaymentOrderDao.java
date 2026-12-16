@@ -86,6 +86,13 @@ public class PaymentOrderDao {
                 + "WHERE order_no = ? AND status IN (0, 1)", now, now, orderNo);
     }
 
+    /** 已支付订单转已退款；条件更新保证重复退款不会重复扣权益。 */
+    public int markRefunded(String orderNo, LocalDateTime now) {
+        return jdbc.update("UPDATE app_order SET status = 5, refund_status = 2, updated_at = ? "
+                        + "WHERE order_no = ? AND status = 2",
+                now, orderNo);
+    }
+
     public List<PaymentOrder> listByUser(long userId, int limit) {
         return jdbc.query("SELECT " + COLUMNS + " FROM app_order WHERE user_id = ? ORDER BY id DESC LIMIT "
                         + Math.max(1, Math.min(limit, 100)),

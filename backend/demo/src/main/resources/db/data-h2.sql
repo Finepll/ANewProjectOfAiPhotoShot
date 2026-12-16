@@ -37,3 +37,20 @@ MERGE INTO sys_role_permission (role_id, permission_id, created_at) KEY(role_id,
 SELECT r.id, p.id, CURRENT_TIMESTAMP FROM sys_role r JOIN sys_permission p
   ON p.perm_code IN ('audit:view', 'cloud:view')
 WHERE r.role_code = 'AUDITOR';
+
+-- 会员规格（与 MySQL db/data.sql 保持同一套价格与赠送额度）
+MERGE INTO app_member_plan (plan_code, plan_name, plan_type, price, origin_price, duration_days, quota_gain,
+  model_tier, export_max_edge, benefits_json, upgrade_policy, tag, recommend, status, version,
+  effective_at, updated_by, created_at, updated_at) KEY(plan_code) VALUES
+  ('PL-STD', '普通会员', 1, 19.00, 29.00, 30, 20, 'STANDARD', 2400,
+   '["每日 5 张免费额度","高清无水印导出","虚拟影楼基础背景"]', '按剩余天数折算 50%', '基础', 0, 1, 1,
+   CURRENT_TIMESTAMP, 'system', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('PL-Q', '季卡', 1, 49.00, 87.00, 90, 60, 'STANDARD', 3200,
+   '["每日 5 张免费额度","高清无水印导出","影棚模板全解锁","云增强 20 次/月"]', '按剩余天数折算 60%', '推荐', 1, 1, 1,
+   CURRENT_TIMESTAMP, 'system', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('PL-HIGH', '超级会员', 1, 49.00, 99.00, 30, 80, 'HIGH', 4096,
+   '["每日 5 张免费额度","高清无水印导出","影楼全部背景模板","风格化主题包全解锁","优先生成队列"]', '按剩余天数折算 70%', '推荐', 1, 1, 1,
+   CURRENT_TIMESTAMP, 'system', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('PL-P10', '单次包 · 10 张', 2, 9.90, 19.90, 0, 10, 'STANDARD', 2400,
+   '["10 张云增强额度","高清无水印导出"]', '不支持折算升级', '按次', 0, 1, 1,
+   CURRENT_TIMESTAMP, 'system', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);

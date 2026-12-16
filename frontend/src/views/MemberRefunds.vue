@@ -4,7 +4,7 @@ import { ElMessage } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import StatCard from '../components/StatCard.vue'
 import ChartBox from '../components/ChartBox.vue'
-import { getMemberRefundsOverview } from '../api/admin'
+import { getMemberRefundsOverview, reviewMemberRefund } from '../api/admin'
 import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, barGradient, areaGradient } from '../utils/chartTheme'
 
 const list = ref([])
@@ -154,11 +154,24 @@ function openReview(row, action) {
   review.visible = true
 }
 
-function submitReview() {
+async function submitReview() {
   if (!review.reason.trim()) {
     ElMessage.warning(review.action === 'approve' ? '审批通过必须填写审批意见' : '驳回必须填写驳回理由')
     return
   }
+  try {
+    const result = await reviewMemberRefund(review.row.id, {
+      action: review.action === 'approve' ? 'APPROVE' : 'REJECT',
+      opinion: review.reason.trim(),
+      recycle: !!review.recycle
+    })
+    review.visible = false
+    await load()
+    ElMessage.success(result.message || '退款单已处理')
+  } catch (err) {
+    ElMessage.error(err.message || '退款审批失败')
+  }
+  return
   const row = list.value.find((item) => item.id === review.row.id)
   const stamp = stampNow()
 

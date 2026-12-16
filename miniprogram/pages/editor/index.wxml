@@ -167,8 +167,15 @@
             data-id="{{item.id}}"
             bindtap="selectSticker"
           >
-            <image wx:if="{{item.image}}" class="sticker-item__img" src="{{item.image}}" mode="aspectFit" />
-            <text wx:else class="sticker-item__text">{{item.text}}</text>
+            <image
+              wx:if="{{item.image}}"
+              class="sticker-item__img"
+              src="{{item.image}}"
+              mode="aspectFit"
+              data-index="{{index}}"
+              binderror="onCanvasStickerImageError"
+            />
+            <text wx:else class="sticker-item__text">{{item.text || item.name}}</text>
             <text class="sticker-item__del" data-id="{{item.id}}" catchtap="removeSticker">✕</text>
           </view>
         </view>
@@ -210,8 +217,15 @@
         data-id="{{item.id}}"
         bindtap="addSticker"
       >
-        <image wx:if="{{item.image}}" class="lib__img" src="{{item.image}}" mode="aspectFit" />
-        <text wx:else class="lib__text">{{item.text}}</text>
+        <image
+          wx:if="{{item.image}}"
+          class="lib__img"
+          src="{{item.image}}"
+          mode="aspectFit"
+          data-index="{{index}}"
+          binderror="onLibImageError"
+        />
+        <text wx:else class="lib__text">{{item.text || item.name}}</text>
       </view>
     </view>
   </view>
