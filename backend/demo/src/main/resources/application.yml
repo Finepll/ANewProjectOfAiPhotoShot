@@ -130,6 +130,17 @@ app:
     public-base-url: ${OSS_PUBLIC_BASE_URL:https://photoshot-assets.oss-cn-hangzhou.aliyuncs.com}
     max-file-bytes: 10485760
 
+  matting:
+    # 电脑本机 Python 抠图服务；只做内存中转，不写数据库、不写 OSS。
+    base-url: ${MATTING_BASE_URL:http://127.0.0.1:5001}
+    max-file-bytes: 10485760
+    max-response-bytes: 16777216
+    connect-timeout-ms: 2000
+    request-timeout-ms: 30000
+    health-timeout-ms: 1500
+    max-concurrent: 2
+    engine: u2net_human_seg
+
 # =====================================================================
 # 语义层模型配置：豆包（火山方舟）OpenAI 兼容接口
 # model 填控制台接入点 ID（ep-xxxxxxxx）或 Model ID；api-key 与 model 任一为空即降级到规则解析
@@ -138,4 +149,4 @@ llm:
   base-url: ${LLM_BASE_URL:https://ark.cn-beijing.volces.com/api/v3}
   model: ${LLM_MODEL:}
   api-key: ${LLM_API_KEY:}
-  timeout-ms: 3000
+  timeout-ms: ${LLM_TIMEOUT_MS:6000}

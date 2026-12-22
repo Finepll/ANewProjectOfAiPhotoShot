@@ -36,6 +36,11 @@ public class QuotaService {
         return quotaDao.listFlows(userId, limit);
     }
 
+    /** 业务号是否已经入账（用于人工补发判断，避免按最近流水条数漏判）。 */
+    public boolean hasFlow(String bizNo) {
+        return bizNo != null && !bizNo.isBlank() && quotaDao.flowExists(bizNo);
+    }
+
     /**
      * 额度变动（幂等）：同一业务号重复调用只入账一次。
      *

@@ -22,6 +22,7 @@ public class AppProperties {
     private WxPay wxpay = new WxPay();
     private Cors cors = new Cors();
     private Oss oss = new Oss();
+    private Matting matting = new Matting();
 
     @Data
     public static class Jwt {
@@ -156,5 +157,20 @@ public class AppProperties {
         private String bucket = "photoshot-assets";
         private String publicBaseUrl = "https://photoshot-assets.oss-cn-hangzhou.aliyuncs.com";
         private long maxFileBytes = 10L * 1024 * 1024;
+    }
+
+    /**
+     * 本地 Python 抠图微服务。仅做 HTTP 代理，不落库、不写 OSS。
+     */
+    @Data
+    public static class Matting {
+        private String baseUrl = "http://127.0.0.1:5001";
+        private long maxFileBytes = 10L * 1024 * 1024;
+        private long maxResponseBytes = 16L * 1024 * 1024;
+        private int connectTimeoutMs = 2000;
+        private int requestTimeoutMs = 30000;
+        private int healthTimeoutMs = 1500;
+        private int maxConcurrent = 2;
+        private String engine = "u2net_human_seg";
     }
 }

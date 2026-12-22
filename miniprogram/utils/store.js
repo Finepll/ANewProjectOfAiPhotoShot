@@ -239,6 +239,7 @@ module.exports = {
 
   /* ---------------- 订单 ---------------- */
   getOrders: () => read(KEYS.orders, []),
+  setOrders: (orders) => write(KEYS.orders, Array.isArray(orders) ? orders : []),
   addOrder(order) {
     const list = read(KEYS.orders, [])
     list.unshift(order)

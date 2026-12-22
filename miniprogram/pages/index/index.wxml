@@ -44,13 +44,18 @@
         <view class="privacy__title">
           {{privacy.localMode ? '本地隐私模式已开启' : '本地隐私模式已关闭'}}
         </view>
-        <view class="tiny">照片默认不上行，全部在本机处理</view>
+        <view class="tiny">照片不上云；本机抠图与合成不持久化</view>
       </view>
     </view>
     <view class="privacy__arrow">查看隐私看板 ›</view>
   </view>
 
   <!-- 影棚模板（F-STU-01） -->
+  <view wx:if="{{materialsOffline}}" class="notice notice--cream" style="margin-top: 20rpx">
+    <text>离线</text>
+    <text class="grow">素材服务未连接，当前展示缓存或本地占位素材，下架状态可能尚未同步。</text>
+  </view>
+
   <view class="section-title">
     <view class="section-title__main">影棚模板</view>
     <text class="tiny" bindtap="goTemplates">全部 ›</text>
@@ -71,6 +76,8 @@
             class="tpl__cover-img"
             src="{{item.bg.src}}"
             mode="aspectFill"
+            data-index="{{index}}"
+            binderror="onTemplateImageError"
           ></image>
           <view
             wx:else
@@ -84,6 +91,11 @@
       </view>
     </view>
   </scroll-view>
+
+  <view wx:if="{{!hotTemplates.length}}" class="card empty">
+    <view class="empty__ring">◎</view>
+    <text>暂无上架模板，请稍后刷新</text>
+  </view>
 
   <!-- 快捷入口 -->
   <view class="grid-2" style="margin-top: 26rpx">

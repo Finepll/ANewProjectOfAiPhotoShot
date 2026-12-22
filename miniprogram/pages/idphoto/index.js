@@ -2,12 +2,24 @@ const app = getApp()
 const mock = require('../../utils/mock')
 const store = require('../../utils/store')
 const render = require('../../utils/render')
+const matte = require('../../utils/matte')
 
 /** 常用用途 → 规格推荐（F-ID-01） */
 const USAGES = ['简历', '报名表', '资格证', '驾驶证', '护照', '签证', '社保', '社交头像']
 
 /** 规格缩略图按比例换算成固定高度下的宽度（WXSS 老版本不支持 aspect-ratio） */
 const SPECS = mock.ID_SPECS.map((item) => Object.assign({}, item, { bw: Math.round(108 * item.ratio) }))
+
+function colorDistance(left, right) {
+  const a = String(left || '').replace('#', '')
+  const b = String(right || '').replace('#', '')
+  if (a.length !== 6 || b.length !== 6) return 999
+  return (
+    Math.abs(parseInt(a.slice(0, 2), 16) - parseInt(b.slice(0, 2), 16)) +
+    Math.abs(parseInt(a.slice(2, 4), 16) - parseInt(b.slice(2, 4), 16)) +
+    Math.abs(parseInt(a.slice(4, 6), 16) - parseInt(b.slice(4, 6), 16))
+  )
+}
 
 Page({
   data: {
@@ -25,16 +37,25 @@ Page({
     headOffset: 0,
     checks: [],
     freqLeft: 5,
+    matteState: 'loading',
+    matteLabel: '抠图中…',
+    matteHint: '正在请求本机抠图服务；当前先显示原图近似结果。',
     ready: false,
     showDest: false,
     exporting: false
   },
 
   onLoad() {
+    this.matteSeq = 0
+    this.cutoutPath = ''
+    this.cutoutImage = null
     const preset = app.globalData.activeSpec
     const spec = preset || SPECS[0]
     // 规格是「一次性意图」：进入工作台即消费，避免影响后续普通拍摄的分流
     if (preset) app.globalData.activeSpec = null
+    const pendingColor = app.globalData.activeIdBackdropColor || ''
+    app.globalData.activeIdBackdropColor = ''
+    this.pendingBackdropColor = pendingColor
     this.setData({ activeSpec: spec, activeUsage: (spec.usage || [])[0] || '' })
     this.refreshBackdrops(spec)
     this.refreshRecommend(spec)
@@ -46,6 +67,10 @@ Page({
   },
 
   onUnload() {
+    this.matteSeq = (this.matteSeq || 0) + 1
+    if (this.cutoutPath) matte.release(this.cutoutPath)
+    this.cutoutPath = ''
+    this.cutoutImage = null
     this.canvas = null
     this.ctx = null
     this.image = null
@@ -102,9 +127,34 @@ Page({
   /* ---------------- F-ID-02 抠图与底色替换 ---------------- */
   refreshBackdrops(spec) {
     const formal = spec.id === 'SP-4'
-    const list = formal ? mock.ID_BACKDROPS.filter((item) => item.formal) : mock.ID_BACKDROPS
-    const active = list.find((item) => item.key === (this.data.activeBackdrop || {}).key) || list[0]
-    this.setData({ backdrops: list, activeBackdrop: active, customLocked: formal })
+    let list = formal ? mock.ID_BACKDROPS.filter((item) => item.formal) : mock.ID_BACKDROPS.slice()
+    let active = list.find((item) => item.key === (this.data.activeBackdrop || {}).key) || list[0]
+    if (this.pendingBackdropColor) {
+      const color = String(this.pendingBackdropColor).trim().toUpperCase()
+      let matched = list.find((item) => String(item.color).toUpperCase() === color)
+      if (!matched && formal) {
+        let nearest = null
+        let best = 999
+        list.forEach((item) => {
+          const distance = colorDistance(color, item.color)
+          if (distance < best) {
+            best = distance
+            nearest = item
+          }
+        })
+        if (nearest && best <= 120) matched = nearest
+      }
+      if (!matched && !formal) {
+        const custom = list.find((item) => item.key === 'cream')
+        if (custom) {
+          matched = Object.assign({}, custom, { color: color, name: '自定义色' })
+          list = list.map((item) => (item.key === 'cream' ? matched : item))
+        }
+      }
+      if (matched) active = matched
+      this.pendingBackdropColor = ''
+    }
+    this.setData({ backdrops: list, activeBackdrop: active || list[0], customLocked: formal })
   },
 
   pickBackdrop(e) {
@@ -224,6 +274,7 @@ Page({
             this.image = image
             this.setData({ ready: true })
             this.paint()
+            this.loadMatte(src)
           })
           .catch(() => wx.showToast({ title: '照片加载失败', icon: 'none' }))
       })
@@ -232,6 +283,72 @@ Page({
   resizeCanvas() {
     if (!this.canvas) return
     this.setData({ zoom: 1, headOffset: 0 }, () => this.paint())
+  },
+
+  /* ---------------- 本机真实抠图（失败时保留椭圆羽化降级） ---------------- */
+  loadMatte(src) {
+    if (!src) return
+    const seq = (this.matteSeq || 0) + 1
+    this.matteSeq = seq
+    if (this.cutoutPath) matte.release(this.cutoutPath)
+    this.cutoutPath = ''
+    this.cutoutImage = null
+    this.setData(
+      {
+        matteState: 'loading',
+        matteLabel: '抠图中…',
+        matteHint: '正在请求本机抠图服务；当前先显示原图近似结果。'
+      },
+      () => this.paint()
+    )
+    matte
+      .requestMatte(src)
+      .then((result) => {
+        if (seq !== this.matteSeq || !this.canvas) {
+          matte.release(result.cutoutPath)
+          return null
+        }
+        return render
+          .loadImage(this.canvas, result.cutoutPath)
+          .then((cutoutImage) => {
+            if (seq !== this.matteSeq || !this.canvas) {
+              matte.release(result.cutoutPath)
+              return
+            }
+            this.cutoutPath = result.cutoutPath
+            this.cutoutImage = cutoutImage
+            this.setData(
+              {
+                matteState: 'service',
+                matteLabel: '真实抠图',
+                matteHint: '已由本机抠图服务生成透明 PNG，照片不上云、不落库。'
+              },
+              () => this.paint()
+            )
+          })
+          .catch(() => {
+            matte.release(result.cutoutPath)
+            throw new Error('cutout load failed')
+          })
+      })
+      .catch((err) => {
+        if (seq !== this.matteSeq) return
+        this.cutoutImage = null
+        this.setData(
+          {
+            matteState: 'fallback',
+            matteLabel: '近似抠图',
+            matteHint: matte.describeError(err)
+          },
+          () => this.paint()
+        )
+      })
+  },
+
+  retryMatte() {
+    if (this.data.matteState === 'loading') return
+    const src = app.globalData.sourcePhoto
+    if (src) this.loadMatte(src)
   },
 
   paint() {
@@ -245,9 +362,11 @@ Page({
     ctx.fillStyle = this.data.activeBackdrop.color
     ctx.fillRect(0, 0, cw, ch)
 
-    const crop = render.computeCrop(this.image.width, this.image.height, spec.ratio, this.data.zoom, this.data.headOffset)
+    const realCutout = this.data.matteState === 'service' && this.cutoutImage
+    const personImage = realCutout ? this.cutoutImage : this.image
+    const crop = render.computeCrop(personImage.width, personImage.height, spec.ratio, this.data.zoom, this.data.headOffset)
     ctx.save()
-    ctx.drawImage(this.image, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, cw, ch)
+    ctx.drawImage(personImage, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, cw, ch)
     ctx.restore()
 
     // 人脸占位提示框（演示环境用椭圆近似端侧人脸框）
@@ -307,7 +426,8 @@ Page({
           dest,
           destText: dest === 'album' ? '已保存到相册' : dest === 'sandbox' ? '临时暂存（24 小时）' : '仅本次查看',
           savedToAlbum: dest === 'album',
-          source: '端侧生成',
+          source: this.data.matteState === 'service' ? '真实抠图 · 本机服务' : '近似抠图 · 降级',
+          matteMode: this.data.matteState === 'service' ? 'service' : 'fallback',
           createdAt: new Date().toLocaleString('zh-CN'),
           spec: spec.name,
           size: spec.px,

@@ -24,6 +24,12 @@
   top: 20rpx;
 }
 
+.stage__matte {
+  position: absolute;
+  right: 20rpx;
+  top: 20rpx;
+}
+
 .stage__loading {
   position: absolute;
   inset: 0;

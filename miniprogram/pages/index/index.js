@@ -1,5 +1,6 @@
 const app = getApp()
 const mock = require('../../utils/mock')
+const materials = require('../../utils/materials')
 const store = require('../../utils/store')
 
 Page({
@@ -12,6 +13,7 @@ Page({
     hotTemplates: mock.STUDIO_TEMPLATES.filter((item) => item.hot),
     works: [],
     guides: mock.CAPTURE_GUIDES,
+    materialsOffline: false,
     guideIndex: 0,
     photoPrompt: { show: false, templateId: '', title: '', content: '' }
   },
@@ -29,6 +31,41 @@ Page({
       works: store.getWorks().slice(0, 3)
     })
     this.rotateGuide()
+    this.loadMaterials()
+  },
+
+  /** F-SRV-02：从后端公开 manifest 拉取已上架模板，失败时自动回退本地素材 */
+  loadMaterials() {
+    return materials
+      .loadMaterials(true)
+      .then((data) => {
+        const templates = data.templates || []
+        this.setData({
+          templates: templates,
+          hotTemplates: templates.filter((item) => item.hot),
+          materialsOffline: data.source !== 'remote'
+        })
+      })
+      .catch(() => {})
+  },
+
+  onPullDownRefresh() {
+    this.loadMaterials().then(() => wx.stopPullDownRefresh())
+  },
+
+  /** OSS 图片加载失败时先回退本地同名占位图，再失败则退化为渐变封面 */
+  onTemplateImageError(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const item = this.data.hotTemplates[index]
+    if (!item || !item.bg) return
+    if (item.bg.fallbackSrc && item.bg.src !== item.bg.fallbackSrc) {
+      this.setData({
+        ['hotTemplates[' + index + '].bg.src']: item.bg.fallbackSrc,
+        ['hotTemplates[' + index + '].bg.fallbackSrc']: ''
+      })
+    } else {
+      this.setData({ ['hotTemplates[' + index + '].bg.type']: 'linear' })
+    }
   },
 
   onHide() {

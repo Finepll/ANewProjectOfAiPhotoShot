@@ -84,7 +84,7 @@
     <view class="switch-row">
       <view class="grow">
         <view class="board__name">本地隐私模式</view>
-        <view class="tiny">默认开启：照片、蒙版与工程参数只在本次会话内存中存在</view>
+        <view class="tiny">默认开启：照片、蒙版与工程参数只在本次会话短暂存在，退出即清理</view>
       </view>
       <switch checked="{{privacy.localMode}}" color="#3E3630" bindchange="toggleLocalMode" />
     </view>
@@ -136,7 +136,7 @@
       <view class="cell__icon">🔒</view>
       <view class="grow">
         <view class="board__name">隐私政策</view>
-        <view class="tiny">照片不出本机、不建长期作品库</view>
+        <view class="tiny">照片不上云、不建长期作品库</view>
       </view>
       <text class="cell__arrow">›</text>
     </view>

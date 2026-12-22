@@ -4,7 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import StatCard from '../components/StatCard.vue'
 import ChartBox from '../components/ChartBox.vue'
-import { getMemberOrdersOverview } from '../api/admin'
+import { getMemberOrdersOverview, redeliverMemberOrder } from '../api/admin'
 import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, barGradient, areaGradient } from '../utils/chartTheme'
 
 const list = ref([])
@@ -157,23 +157,21 @@ function openDelivery(row) {
   deliveryDialog.visible = true
 }
 
-function submitDelivery() {
+async function submitDelivery() {
   if (!deliveryDialog.remark.trim()) {
     ElMessage.warning('人工补发必须填写备注，用于账单与审计追溯')
     return
   }
-  const row = list.value.find((item) => item.id === deliveryDialog.row.id)
-  /* 补发只补「权益」，不改支付状态：原先把 status 一律写成「已支付」，
-     会让支付超时 / 已关闭 / 待支付的单子在列表里变成已支付，与渠道流水号（-）自相矛盾。 */
-  row.delivered = true
-  /* 选了什么就发什么，并把它记到这一行上：原先 submitDelivery 根本没读这个下拉框，
-     无论选 10 张还是 90 张，提示都是同一句，权益也没有落到订单上。 */
-  row.grant = deliveryDialog.grant
-  ElMessage.success(
-    `已为 ${row.id} 补发权益「${deliveryDialog.grant}」，账单流水已记录`
-    + `（支付状态保持「${row.status}」不变）`
-  )
-  deliveryDialog.visible = false
+  try {
+    const res = await redeliverMemberOrder(deliveryDialog.row.id, { remark: deliveryDialog.remark.trim() })
+    await load()
+    ElMessage.success(
+      `已为 ${deliveryDialog.row.id} 补发：额度 +${res.quotaAdded}，会员 +${res.memberDaysAdded} 天；当前余额 ${res.balance}`
+    )
+    deliveryDialog.visible = false
+  } catch (err) {
+    ElMessage.error(err.message || '人工补发失败')
+  }
 }
 
 /* ---------------- 标记异常 ---------------- */

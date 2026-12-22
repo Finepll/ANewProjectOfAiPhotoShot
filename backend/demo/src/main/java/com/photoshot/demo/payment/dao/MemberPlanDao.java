@@ -15,7 +15,8 @@ import java.util.Optional;
 public class MemberPlanDao {
 
     private static final String COLUMNS = "id, plan_code, plan_name, plan_type, price, origin_price, duration_days, "
-            + "quota_gain, model_tier, export_max_edge, benefits_json, tag, recommend, status";
+            + "quota_gain, model_tier, export_max_edge, benefits_json, upgrade_policy, tag, recommend, status, "
+            + "version, effective_at, updated_by, created_at, updated_at";
 
     private static final RowMapper<MemberPlan> MAPPER = (rs, rowNum) -> {
         MemberPlan plan = new MemberPlan();
@@ -30,9 +31,15 @@ public class MemberPlanDao {
         plan.setModelTier(rs.getString("model_tier"));
         plan.setExportMaxEdge(rs.getInt("export_max_edge"));
         plan.setBenefitsJson(rs.getString("benefits_json"));
+        plan.setUpgradePolicy(rs.getString("upgrade_policy"));
         plan.setTag(rs.getString("tag"));
         plan.setRecommend(rs.getInt("recommend"));
         plan.setStatus(rs.getInt("status"));
+        plan.setVersion(rs.getInt("version"));
+        plan.setEffectiveAt(rs.getTimestamp("effective_at") == null ? null : rs.getTimestamp("effective_at").toLocalDateTime());
+        plan.setUpdatedBy(rs.getString("updated_by"));
+        plan.setCreatedAt(rs.getTimestamp("created_at") == null ? null : rs.getTimestamp("created_at").toLocalDateTime());
+        plan.setUpdatedAt(rs.getTimestamp("updated_at") == null ? null : rs.getTimestamp("updated_at").toLocalDateTime());
         return plan;
     };
 
@@ -46,6 +53,8 @@ public class MemberPlanDao {
 
     public List<MemberPlan> listActive() {
         return jdbc.query("SELECT " + COLUMNS + " FROM app_member_plan WHERE status = 1 "
+                + "AND plan_code IN ('PL-STD', 'PL-HIGH') "
+                + "AND (effective_at IS NULL OR effective_at <= NOW()) "
                 + "ORDER BY recommend DESC, id ASC", MAPPER);
     }
 }

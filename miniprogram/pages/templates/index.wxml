@@ -1,4 +1,8 @@
 <view class="page">
+  <view wx:if="{{materialsOffline}}" class="notice notice--cream" style="margin-bottom: 18rpx">
+    <text>离线</text>
+    <text class="grow">素材服务未连接，当前展示缓存或本地占位素材，下架状态可能尚未同步。</text>
+  </view>
   <scroll-view class="cats" scroll-x enable-flex show-scrollbar="{{false}}">
     <view class="cats__track">
       <view
@@ -35,6 +39,8 @@
             class="studio__cover-img"
             src="{{item.bg.src}}"
             mode="aspectFill"
+            data-index="{{index}}"
+            binderror="onStudioImageError"
           ></image>
           <view
             wx:else
@@ -139,8 +145,15 @@
         data-id="{{item.id}}"
         bindtap="tapSticker"
       >
-        <image wx:if="{{item.image}}" class="sticker__img" src="{{item.image}}" mode="aspectFit" />
-        <view wx:else class="sticker__text">{{item.text}}</view>
+        <image
+          wx:if="{{item.image}}"
+          class="sticker__img"
+          src="{{item.image}}"
+          mode="aspectFit"
+          data-index="{{index}}"
+          binderror="onStickerImageError"
+        />
+        <view wx:else class="sticker__text">{{item.text || item.name}}</view>
         <view class="tiny">{{item.pack}}</view>
       </view>
     </view>

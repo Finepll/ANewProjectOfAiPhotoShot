@@ -1,13 +1,13 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import StatCard from '../components/StatCard.vue'
 import ChartBox from '../components/ChartBox.vue'
 import { confirmHighRisk, skippedHint } from '../utils/confirm'
 import { useAuthStore } from '../stores/auth'
 import { todayStamp, appendAudit } from '../mock'
-import { getUsersOverview, getUserQuotaFlows } from '../api/admin'
+import { getUsersOverview, getUserQuotaFlows, updateUserStatus, adjustUserQuota } from '../api/admin'
 import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, areaGradient, barGradient } from '../utils/chartTheme'
 
 /* 审计条目要记操作人与角色，从登录态取，不在页面里写死「当前管理员」 */
@@ -73,18 +73,13 @@ function openQuota(row) {
   quotaDialog.visible = true
 }
 
-function submitQuota() {
-  const row = list.value.find((item) => item.id === quotaDialog.row.id)
+async function submitQuota() {
+  const row = list.value.find((item) => item.rawId === quotaDialog.row.rawId)
   const amount = quotaDialog.amount
-  /* 调整量为 0 时余额不变，却仍会往流水里塞一行，还提示「已发放 0 额度」。
-     弹窗里的 el-input-number 默认就是 0，不填直接确定就能触发。 */
   if (!amount) {
     ElMessage.warning('调整额度不能为 0，请填写正数发放或负数扣减')
     return
   }
-  /* 扣减不得超过当前余额：原先用 Math.max(0, ...) 把余额截到 0，
-     但流水记的是被申请的那个数，于是这一行算不平
-     （原余额 12、记 -50、结余 0，12 - 50 ≠ 0）。流水必须自己对得上。 */
   if (amount < 0 && -amount > row.quota) {
     ElMessage.warning(`当前剩余额度 ${row.quota} 张，最多扣减 ${row.quota} 张`)
     return
@@ -93,57 +88,62 @@ function submitQuota() {
     ElMessage.warning('额度调整需填写原因，将写入额度流水与操作审计')
     return
   }
-  const before = row.quota
-  row.quota = row.quota + amount
-  /* 记进「这个用户」的流水，时间取自 mock 的统一时钟，不再写死 */
-  logsFor(row).unshift({
-    time: todayStamp(),
-    type: amount >= 0 ? '人工发放' : '人工扣减',
-    amount,
-    balance: row.quota,
-    remark: quotaDialog.reason,
-    operator: '当前管理员',
-    /* 流水号原先只出现在 toast 里，没落到数据上——弹窗提示「流水号 QLxxx」，
-       但事后拿这个号在任何地方都查不到。现在它跟着流水行走。 */
-    flowNo: quotaDialog.flowNo
-  })
-  /* 同一句提示说「将写入额度流水与操作审计」，两处都得落到数据上。
-     审计记的是变更前后（12 → 13），不是只记「调整了 1 张」——
-     事后核查要能看出改成了多少。 */
-  appendAudit({
-    operator: auth.admin,
-    type: '额度调整',
-    target: `${row.id} ${row.phone}`,
-    detail: `剩余额度 ${before} → ${row.quota}，原因：${quotaDialog.reason}，流水号 ${quotaDialog.flowNo}`
-  })
-  ElMessage.success(`已${amount >= 0 ? '发放' : '扣减'} ${Math.abs(amount)} 额度，流水号 ${quotaDialog.flowNo}`)
-  quotaDialog.visible = false
+  try {
+    const res = await adjustUserQuota(row.rawId, { delta: amount, reason: quotaDialog.reason.trim() })
+    row.quota = res.balance
+    quotaDialog.flowNo = res.flowNo
+    if (drawer.visible && drawer.row?.rawId === row.rawId) {
+      logsByUser[userKey(row)] = await getUserQuotaFlows(row.rawId)
+    }
+    ElMessage.success(`已${amount >= 0 ? '发放' : '扣减'} ${Math.abs(amount)} 额度，流水号 ${res.flowNo}`)
+    quotaDialog.visible = false
+  } catch (err) {
+    ElMessage.error(err.message || '额度调整失败')
+  }
 }
 
 /* ---------------- 封禁 / 解封 ---------------- */
 async function toggleBan(row) {
   const ban = row.status !== '封禁'
-  /* 封禁是不可逆的高危动作，走策略里的「强制二次确认」总开关 */
-  const { ok, skipped } = await confirmHighRisk(
-    ban
-      ? `封禁后「${row.phone}」将无法登录小程序，已购权益保留但不可使用，确认封禁？`
-      : `确认解封「${row.phone}」？解封后需重新同意肖像权协议。`,
-    ban ? '封禁账号' : '解封账号',
-    { type: 'warning', confirmButtonText: ban ? '确认封禁' : '确认解封', cancelButtonText: '取消' }
-  )
-  if (!ok) return
-  row.status = ban ? '封禁' : '正常'
-  /* 封禁与解封都记审计：两者都改账号可用状态，
-     而报告 §三 规则(3) 只点名「封禁」——但「谁把这个人放出来的」同样要能查。 */
-  appendAudit({
-    operator: auth.admin,
-    type: '用户封禁',
-    target: `${row.id} ${row.phone}`,
-    detail: ban
-      ? `账号状态 正常 → 封禁，已购权益保留但不可用`
-      : `账号状态 封禁 → 正常，需重新同意肖像权协议`
-  })
-  ElMessage.success(`${ban ? '账号已封禁' : '账号已解封'}，已写入操作审计${skippedHint(skipped)}`)
+  let reason = ''
+  let skipped = false
+  if (ban) {
+    try {
+      const { value } = await ElMessageBox.prompt(
+        `封禁后「${row.phone}」将无法登录小程序，已购权益保留但不可使用。请填写封禁原因：`,
+        '封禁账号',
+        {
+          type: 'warning', confirmButtonText: '确认封禁', cancelButtonText: '取消',
+          inputPlaceholder: '例如：批量提交违规合成任务',
+          inputValidator: (v) => (v && v.trim() ? true : '封禁必须填写原因')
+        }
+      )
+      reason = value.trim()
+    } catch (e) {
+      return
+    }
+  } else {
+    const result = await confirmHighRisk(`确认解封「${row.phone}」？解封后需重新同意肖像权协议。`, '解封账号', {
+      type: 'warning', confirmButtonText: '确认解封', cancelButtonText: '取消'
+    })
+    if (!result.ok) return
+    skipped = result.skipped
+  }
+  try {
+    const res = await updateUserStatus(row.rawId, { status: ban ? 0 : 1, reason })
+    row.status = res.statusText
+    appendAudit({
+      operator: auth.admin,
+      type: '用户封禁',
+      target: `${row.id} ${row.phone}`,
+      detail: ban
+        ? `账号状态 正常 → 封禁，原因：${reason}`
+        : '账号状态 封禁 → 正常，需重新同意肖像权协议'
+    })
+    ElMessage.success(`${ban ? '账号已封禁' : '账号已解封'}，已写入数据库与操作审计${skippedHint(skipped)}`)
+  } catch (err) {
+    ElMessage.error(err.message || '用户状态更新失败')
+  }
 }
 
 /* ---------------- 额度流水 ---------------- */

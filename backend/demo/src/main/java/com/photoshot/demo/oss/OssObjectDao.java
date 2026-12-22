@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.List;
 
 /**
@@ -86,6 +87,22 @@ public class OssObjectDao {
         }
         return jdbc.query("SELECT " + SELECT_COLUMNS + " FROM app_oss_object WHERE category = ? "
                 + "ORDER BY id DESC LIMIT ?", MAPPER, category, safeLimit);
+    }
+
+    /** 按对象键取最新一条留痕，供模板封面 / 贴纸等目录项解析真实 URL。 */
+    public Optional<OssObjectRow> findByObjectKey(String objectKey) {
+        if (objectKey == null || objectKey.isBlank()) {
+            return Optional.empty();
+        }
+        List<OssObjectRow> rows = jdbc.query("SELECT " + SELECT_COLUMNS + " FROM app_oss_object "
+                + "WHERE object_key = ? ORDER BY id DESC LIMIT 1", MAPPER, objectKey.trim());
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    /** 将已留痕对象关联到业务记录，URL 不回写、不伪造。 */
+    public int linkBusiness(String objectKey, String bizType, String bizId) {
+        return jdbc.update("UPDATE app_oss_object SET biz_type = ?, biz_id = ? WHERE object_key = ?",
+                bizType == null ? "" : bizType, bizId == null ? "" : bizId, objectKey == null ? "" : objectKey.trim());
     }
 
     public record OssObjectRow(

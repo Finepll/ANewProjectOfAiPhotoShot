@@ -9,10 +9,50 @@
  * 【合规】登录态令牌是本机唯一持久化的账号信息；照片、蒙版与人脸特征一律不落服务端，也不在此封装里传输。
  */
 
-// const BASE_URL = 'http://127.0.0.1:3000/api'
-const BASE_URL = 'http://172.20.10.3:3000/api'
 // 开发环境：微信开发者工具需勾选「详情 → 本地设置 → 不校验合法域名」
-// 正式环境：换成 https 备案域名并在小程序后台配置 request 合法域名
+// 默认：开发者工具走 127.0.0.1，真机/预览走电脑局域网 IP。
+// 换网络时可在控制台执行 wx.setStorageSync('ap_api_base', 'http://你的IP:3000/api') 覆盖。
+const DEVTOOLS_BASE = 'http://127.0.0.1:3000/api'
+const LAN_BASE = 'http://10.252.6.125:3000/api'
+const LEGACY_LAN_BASE = 'http://172.20.10.3:3000/api'
+const API_BASE_KEY = 'ap_api_base'
+
+function normalizeBase(url) {
+  return String(url || '').trim().replace(/\/+$/, '')
+}
+
+function resolveBaseUrl() {
+  try {
+    const saved = wx.getStorageSync(API_BASE_KEY)
+    if (saved && normalizeBase(saved) !== LEGACY_LAN_BASE) return normalizeBase(saved)
+  } catch (e) {
+    /* 本地存储不可用时使用默认地址 */
+  }
+  try {
+    const info = wx.getSystemInfoSync()
+    if (info.platform === 'devtools') return DEVTOOLS_BASE
+  } catch (e) {
+    /* 取不到平台信息时按真机处理 */
+  }
+  return LAN_BASE
+}
+
+let BASE_URL = resolveBaseUrl()
+
+/** 切换后端地址（真机预览换网络时使用） */
+function setApiBase(url) {
+  BASE_URL = normalizeBase(url)
+  try {
+    wx.setStorageSync(API_BASE_KEY, BASE_URL)
+  } catch (e) {
+    /* 忽略存储失败，本次运行仍使用新地址 */
+  }
+  return BASE_URL
+}
+
+function getApiBase() {
+  return BASE_URL
+}
 
 const TOKEN_KEY = 'ap_token'
 
@@ -85,6 +125,13 @@ function buildError(code, message) {
 
 /* ==================== 账号与协议接口（F-ACC-01 ~ F-ACC-04） ==================== */
 
+/* ==================== 公开素材目录（F-SRV-02） ==================== */
+
+/** 已上架模板与图像贴纸；返回真实 OSS URL，失败时由页面回退本地占位图 */
+function fetchMaterialsManifest() {
+  return request({ url: '/materials/manifest', method: 'GET', timeout: 8000 })
+}
+
 /** 下发邮箱登录验证码：10 分钟有效、60 秒频控、单日上限；开发模式响应里带 devCode */
 function sendEmailLoginCode(email) {
   return request({ url: '/user/auth/email/code', method: 'POST', data: { email: email } })
@@ -132,13 +179,66 @@ function logout() {
   return request({ url: '/user/auth/logout', method: 'POST' })
 }
 
+/* ==================== 会员与支付接口（F-PAY-01 ~ F-PAY-04） ==================== */
+/* ==================== AI 文本规划（F-STU-02） ==================== */
+
+/** 只发送文字，不上传照片；未配置模型时后端自动使用规则模式 */
+function createPlan(text) {
+  return request({ url: '/ai/plan', method: 'POST', data: { text: text }, timeout: 15000 })
+}
+
+
+/** 已上架会员规格：价格与权益全部以服务端为准 */
+function listMemberPlans() {
+  return request({ url: '/pay/plans', method: 'GET' })
+}
+
+/** 当前会员状态与剩余额度 */
+function fetchMemberStatus() {
+  return request({ url: '/pay/member', method: 'GET' })
+}
+
+/** 创建支付订单；金额、赠送额度由服务端按 planCode 计算 */
+function createPayment(payload) {
+  return request({ url: '/pay/wechat/jsapi', method: 'POST', data: payload })
+}
+
+/** 课程验收专用：mock 模式下由服务端完成支付入账 */
+function mockPaySuccess(orderNo) {
+  return request({ url: '/pay/wechat/mock-success', method: 'POST', data: { orderNo: orderNo } })
+}
+
+/** 课程验收专用：mock 模式下立即退款并回滚会员时长与未消费额度 */
+function mockRefundOrder(orderNo, payload) {
+  return request({
+    url: '/pay/orders/' + encodeURIComponent(orderNo) + '/mock-refund',
+    method: 'POST',
+    data: payload || {}
+  })
+}
+
+function queryPaymentOrder(orderNo) {
+  return request({ url: '/pay/orders/' + encodeURIComponent(orderNo), method: 'GET' })
+}
+
+function listPaymentOrders(limit) {
+  return request({ url: '/pay/orders', method: 'GET', data: { limit: limit || 50 } })
+}
+
+function closePaymentOrder(orderNo) {
+  return request({ url: '/pay/orders/' + encodeURIComponent(orderNo) + '/close', method: 'POST' })
+}
+
 module.exports = {
   BASE_URL,
+  getApiBase,
+  setApiBase,
   TOKEN_KEY,
   getToken,
   setToken,
   clearToken,
   request,
+  fetchMaterialsManifest,
   sendEmailLoginCode,
   loginByEmail,
   fetchMe,
@@ -146,5 +246,14 @@ module.exports = {
   revokeAgreement,
   updatePrivacy,
   quotaFlows,
+  listMemberPlans,
+  fetchMemberStatus,
+  createPlan,
+  createPayment,
+  mockPaySuccess,
+  mockRefundOrder,
+  queryPaymentOrder,
+  listPaymentOrders,
+  closePaymentOrder,
   logout
 }

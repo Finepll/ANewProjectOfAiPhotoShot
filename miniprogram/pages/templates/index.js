@@ -1,5 +1,6 @@
 const app = getApp()
 const mock = require('../../utils/mock')
+const materials = require('../../utils/materials')
 
 const CATEGORIES = [
   { key: 'studio', name: '影棚背景', count: mock.STUDIO_TEMPLATES.length },
@@ -16,36 +17,84 @@ Page({
     specs: mock.ID_SPECS,
     themes: mock.THEME_PACKS,
     stickers: mock.STICKERS,
+    materialsOffline: false,
     stickerPacks: ['图像贴纸'],
     activePack: '图像贴纸',
     visibleStickers: mock.STICKERS,
     photoPrompt: { show: false, target: '', id: '', title: '', content: '' }
   },
 
-  onLoad() {
-    const packs = []
-    mock.STICKERS.forEach((item) => {
-      if (packs.indexOf(item.pack) === -1) packs.push(item.pack)
-    })
-    if (!packs.length) packs.push('图像贴纸')
-    this.setData({ stickerPacks: packs, activePack: packs[0] })
-  },
-
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setSelected(1)
     }
+    this.loadMaterials()
   },
 
   switchCategory(e) {
     this.setData({ active: e.currentTarget.dataset.key })
   },
 
+  /** F-SRV-02：后端 manifest 为线上素材源；失败时 materials.js 自动回退本地 */
+  loadMaterials() {
+    return materials
+      .loadMaterials(true)
+      .then((data) => {
+        const studios = data.templates || []
+        const stickers = data.stickers || []
+        const packs = ['图像贴纸']
+        this.setData({
+          studios: studios,
+          stickers: stickers,
+          stickerPacks: packs,
+          activePack: packs[0],
+          materialsOffline: data.source !== 'remote',
+          visibleStickers: stickers,
+          categories: [
+            { key: 'studio', name: '影棚背景', count: studios.length },
+            { key: 'spec', name: '证件照规格', count: this.data.specs.length },
+            { key: 'theme', name: '主题风格包', count: this.data.themes.length },
+            { key: 'sticker', name: '图像贴纸', count: stickers.length }
+          ]
+        })
+      })
+      .catch(() => {})
+  },
+
+  onPullDownRefresh() {
+    this.loadMaterials().then(() => wx.stopPullDownRefresh())
+  },
+
+  onStudioImageError(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const item = this.data.studios[index]
+    if (!item || !item.bg) return
+    if (item.bg.fallbackSrc && item.bg.src !== item.bg.fallbackSrc) {
+      this.setData({
+        ['studios[' + index + '].bg.src']: item.bg.fallbackSrc,
+        ['studios[' + index + '].bg.fallbackSrc']: ''
+      })
+    } else {
+      this.setData({ ['studios[' + index + '].bg.type']: 'linear' })
+    }
+  },
+
+  onStickerImageError(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const item = this.data.visibleStickers[index]
+    if (!item) return
+    if (item.fallbackImage && item.image !== item.fallbackImage) {
+      this.setData({ ['visibleStickers[' + index + '].image']: item.fallbackImage })
+    } else {
+      this.setData({ ['visibleStickers[' + index + '].image']: '' })
+    }
+  },
+
   switchPack(e) {
     const pack = e.currentTarget.dataset.pack
     this.setData({
       activePack: pack,
-      visibleStickers: pack === '全部' ? mock.STICKERS : mock.STICKERS.filter((item) => item.pack === pack)
+      visibleStickers: pack === '全部' ? this.data.stickers : this.data.stickers.filter((item) => item.pack === pack)
     })
   },
 
