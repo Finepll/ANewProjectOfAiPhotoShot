@@ -1,11 +1,11 @@
 # 后端实现清单
 
-> 模块：`backend/demo`（Spring Boot 4.1.1 · JDK 21 · JdbcTemplate · JWT · BCrypt）
-> 统计口径：截至当前代码状态，接口 **22** 个，MySQL 表 **24** 张（代码实际使用 13 张），自动化用例 **25** 个 + 冒烟 **34** 项。
+> 模块：`backend/demo`（Spring Boot 4 · JDK 21 · JdbcTemplate · JWT · BCrypt）
+> 统计口径：当前工作区代码，HTTP 接口 **66** 个，MySQL 表 **29** 张，自动化测试 **68** 个（14 个测试类）。
 
 ## 一、一句话定位
 
-这套后端是**账号与权限底座**：实现了登录、授权、管账号、审计、记账等功能，但**还不能真正生成照片**。
+后端不仅提供账号与权限底座，还包含素材上传留痕与公开下发、会员 / 订单 / mock 支付与 mock 退款、管理后台真实读写、AI 计划（规则降级）以及电脑本机人像抠图代理。真实云端图像生成、云增强与删除审计、真实微信资金通道仍未实现。
 
 ---
 
@@ -13,103 +13,128 @@
 
 | 模块 | 已实现内容 | 代码位置 |
 | --- | --- | --- |
-| C 端登录 | 手机号 + 验证码登录；**未注册自动注册**；JWT 7 天 | `user/service/UserAuthService` |
-| 验证码 | 5 分钟有效、60 秒频控、单日 10 条上限、一次性消费、只存 SHA-256 | `user/service/SmsCodeService` |
-| 手机号保护 | 只存 `HMAC-SHA256(号码+密钥)` 与掩码，明文不落库 | `user/service/PhoneCodec` |
-| 协议存证 | 三类协议签署 / 撤回 / 重签，版本管理，存证指纹（用户+协议+版本+时间+设备） | `user/service/ConsentService` |
-| 隐私开关 | 本地模式、云授权、是否本机保留人脸特征、自动清理天数（0~365） | `user/service/UserAuthService#updatePrivacy` |
-| 额度体系 | 账户 + 流水双表，`biz_no` 幂等，余额不足拒绝（40001），预留 7 种变动类型 | `user/service/QuotaService` |
-| 管理员登录 | 分配制（**无注册接口**）、BCrypt、错 5 次锁 30 分钟、停用拒登 | `admin/service/AdminAuthService` |
-| 强制改密 | 首登 / 被重置后必须改密，服务端硬拦截（30007），不是只靠前端 | `AdminAuthService#assertPasswordChanged` |
-| 账号管理 | 管理员列表、角色下拉、分配账号、启停、重置密码 | `admin/controller/AdminManageController` |
-| 账号保护 | 不能停用自己；必须保留至少一个启用状态的超管 | `AdminAuthService#updateStatus` |
-| 审计 | 登录日志（成功/失败原因/IP/UA）+ 操作日志（分配/改密/启停/重置），只读 | `admin/controller/AdminAuditController` |
-| 鉴权隔离 | 用户令牌调 `/api/admin/**` → 20003；管理员令牌调 `/api/user/**` → 20003 | `security/AuthInterceptor` |
-| 统一响应 | `ApiResult{code,message,data,timestamp}`，业务失败仍 HTTP 200 | `common/ApiResult` |
-| 异常与校验 | Jakarta 参数校验 + 全局异常兜底（10001 / 10002） | `common/GlobalExceptionHandler` |
-| 管理员引导 | 启动时按配置创建 `admin` / `ops`，不写死在 SQL 里 | `admin/service/AdminBootstrap` |
-| 双运行模式 | MySQL（手动建表）/ H2（启动自动建表，免装数据库） | `application.yml` / `application-h2.yml` |
-| 运维辅助 | 健康检查、前端日志接收、日志脱敏（不打印手机号/验证码/密码） | `controller/HealthController`、`controller/FrontLogController` |
+| C 端登录 | 邮箱验证码登录 / 未注册自动注册；保留手机号验证码登录；JWT 7 天 | `user/service/UserAuthService`、`EmailCodeService` |
+| 验证码 | 邮箱 / 短信验证码哈希存储、有效期、60 秒重发、单日上限、一次性消费；开发模式固定 `888888` | `user/service/SmsCodeService`、`EmailCodeService` |
+| 隐私标识 | 邮箱 / 手机号只存哈希与掩码，明文不落库 | `user/service/PhoneCodec` 等 |
+| 协议存证 | 三类协议签署 / 撤回 / 重签、版本管理、存证指纹 | `user/service/ConsentService` |
+| 隐私开关 | 本地模式、云授权、是否保留人脸特征、自动清理天数 | `UserAuthService#updatePrivacy` |
+| 额度体系 | 账户 + 流水双表，`biz_no` 幂等，退款回退流水 | `user/service/QuotaService` |
+| 管理员 | 分配制（无注册接口）、BCrypt、错 5 次锁 30 分钟、首登 / 重置后强制改密 | `admin/service/AdminAuthService` |
+| 审计 | 登录日志、操作日志、管理员分配 / 启停 / 重置 / 改密审计 | `AdminAuditController` |
+| 模板 / 贴纸 | 列表、新增、编辑、上下架、删除；封面 `preview_key` 必须来自 OSS 留痕 | `admin/template/`、`admin/sticker/` |
+| 公开素材 | `GET /api/materials/manifest` 返回已上架模板与贴纸、排序和实时留痕 URL | `material/controller/PublicMaterialController` |
+| OSS 留痕 | 公共素材上传 OSS 并写 `app_oss_object`（URL、对象键、ETag、哈希、上传人） | `oss/AdminOssFileController` |
+| 会员支付 | 会员规格 CRUD、下单、openid、JSAPI 下单骨架、mock 支付结算、查单 / 列表 / 关闭、人工补发 | `payment/`、`admin/member/` |
+| 退款 | mock 退款（同事务写 `app_refund`、回收未消费额度、回滚会员有效期，幂等）；退款审批 | `payment/`、`admin/member/` |
+| 管理端读取 | 看板、模板、用户与额度流水、会员规格、订单、退款、云任务、权益流水、通知汇总 | `admin/read/AdminReadController` |
+| 用户管理 | 用户列表、封禁 / 解封、人工额度调整（写审计） | `admin/user/` |
+| AI 计划 | `POST /api/ai/plan` 解析自然语言为步骤：统一 `ApiResult`、单用户 10 次/分钟限流、模型不可用或输出非法时降级规则；规则支持虚化 / 风格包 / 贴纸 / 证件照，小程序已接入映射 | `plan/` |
+| 本机抠图 | `POST /api/ai/matte`、`GET /api/ai/matte/health`：调用 `127.0.0.1:5001`，限大小 / 并发 / 超时，校验 PNG 签名，Base64 返回，不落库、不写 OSS | `matte/` |
+| 鉴权与响应 | 用户令牌与管理令牌跨端隔离；`ApiResult{code,message,data,timestamp}`；参数校验与全局异常兜底 | `security/AuthInterceptor`、`common/` |
+| 运行模式 | MySQL（手动建表）/ H2（测试与部分账号链路） | `application.yml`、`application-h2.yml` |
 
 ---
 
-## 三、接口清单（22 个）
+## 三、接口清单（66 个）
 
-### 3.1 公共 / 白名单（2）
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/health` | 服务与数据库连通性、短信是否 dev 模式 |
-| POST | `/api/log/save` | 前端日志上报（无返回体） |
-
-### 3.2 C 端（11）
+### 3.1 公共（3）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/user/auth/code` | 下发登录验证码 |
-| POST | `/api/user/auth/email/code` | 下发邮箱登录验证码（SMTP，10 分钟有效） |
-| POST | `/api/user/auth/login` | 登录 / 自动注册（可一并签署协议） |
+| GET | `/api/health` | 服务与数据库连通性 |
+| POST | `/api/log/save` | 前端日志上报 |
+| GET | `/api/materials/manifest` | 已上架模板 / 贴纸公开清单 |
+
+### 3.2 C 端账号（11）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/user/auth/code` | 手机号验证码（兼容 / 测试） |
+| POST | `/api/user/auth/email/code` | 邮箱验证码 |
+| POST | `/api/user/auth/login` | 手机号登录 / 自动注册 |
 | POST | `/api/user/auth/email/login` | 邮箱登录 / 自动注册 |
 | GET | `/api/user/auth/me` | 资料 + 额度 + 隐私 + 协议状态 |
-| GET | `/api/user/auth/agreement/list` | 协议列表（含签署时间、存证指纹） |
+| GET | `/api/user/auth/agreement/list` | 协议列表与存证指纹 |
 | POST | `/api/user/auth/agreement` | 补充签署单个协议 |
 | POST | `/api/user/auth/agreement/revoke` | 撤回协议 |
 | PUT | `/api/user/auth/privacy` | 更新隐私开关 |
-| GET | `/api/user/auth/quota/flows?limit=20` | 额度流水（1~100） |
+| GET | `/api/user/auth/quota/flows` | 额度流水 |
 | POST | `/api/user/auth/logout` | 退出登录 |
 
-### 3.3 管理端（11）
+### 3.3 支付与会员（10）
 
-| 方法 | 路径 | 权限 | 说明 |
-| --- | --- | --- | --- |
-| POST | `/api/admin/auth/login` | 公开 | 账号密码登录 |
-| GET | `/api/admin/auth/me` | 任意管理员 | 当前身份 + 角色 + 权限点 |
-| POST | `/api/admin/auth/change-password` | 任意管理员 | 改密（首登强制改密也走这里） |
-| POST | `/api/admin/auth/logout` | 任意管理员 | 退出登录 |
-| GET | `/api/admin/admins` | 超管 | 管理员列表 |
-| GET | `/api/admin/admins/roles` | 任意管理员 | 角色下拉 |
-| POST | `/api/admin/admins` | 超管 | 分配新账号（首登强制改密） |
-| PUT | `/api/admin/admins/{id}/status` | 超管 | 启用（1）/ 停用（0） |
-| POST | `/api/admin/admins/{id}/reset-password` | 超管 | 重置他人密码 |
-| GET | `/api/admin/audit/login-logs?limit=50` | 超管 / 审计员 | 登录日志 |
-| GET | `/api/admin/audit/operation-logs?limit=50` | 超管 / 审计员 | 操作审计日志 |
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/pay/plans` | 已上架会员规格 |
+| GET | `/api/pay/member` | 当前会员状态 |
+| POST | `/api/pay/wechat/openid` | 绑定微信 openid |
+| POST | `/api/pay/wechat/jsapi` | JSAPI 下单（mock / 真实微信骨架） |
+| POST | `/api/pay/wechat/mock-success` | mock 支付成功结算 |
+| GET | `/api/pay/orders/{orderNo}` | 查询单笔订单 |
+| GET | `/api/pay/orders` | 订单列表 |
+| POST | `/api/pay/orders/{orderNo}/close` | 关闭订单 |
+| POST | `/api/pay/orders/{orderNo}/mock-refund` | mock 退款 |
+| POST | `/api/pay/wechat/notify` | 微信支付回调入口（未联调真实验签） |
+
+### 3.4 AI（3）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/ai/plan` | 文本 → 步骤计划：统一响应、10 次/分钟限流、规则降级，已接入小程序编辑器 |
+| POST | `/api/ai/matte` | C 端令牌；multipart `file`，代理本机抠图并返回 Base64 PNG |
+| GET | `/api/ai/matte/health` | C 端令牌；本机抠图服务可用性 |
+
+### 3.5 管理端（39）
+
+| 分组 | 方法 | 路径 |
+| --- | --- | --- |
+| 登录（4） | POST / GET / POST / POST | `/api/admin/auth/login`、`/me`、`/change-password`、`/logout` |
+| 管理员（5） | GET / GET / POST / PUT / POST | `/api/admin/admins`、`/roles`、`/admins`、`/admins/{id}/status`、`/admins/{id}/reset-password` |
+| 审计（2） | GET | `/api/admin/audit/login-logs`、`/api/admin/audit/operation-logs` |
+| 看板与读取（10） | GET | `/api/admin/dashboard/overview`、`/templates`、`/users`、`/users/{id}/quota-flows`、`/member/plans`、`/member/orders`、`/member/refunds`、`/cloud-tasks`、`/service-ledger`、`/notifications/summary` |
+| 模板（4） | POST / PUT / PUT / DELETE | `/api/admin/templates`、`/{templateCode}`、`/{templateCode}/status`、`/{templateCode}` |
+| 贴纸（4） | POST / PUT / PUT / DELETE | `/api/admin/stickers`、`/{stickerCode}`、`/{stickerCode}/status`、`/{stickerCode}` |
+| 用户（2） | PUT | `/api/admin/users/{id}/status`、`/api/admin/users/{id}/quota` |
+| 会员规格（4） | POST / PUT / PUT / DELETE | `/api/admin/member/plans`、`/{planCode}`、`/{planCode}/status`、`/{planCode}` |
+| 订单（1） | POST | `/api/admin/member/orders/{orderNo}/redeliver` |
+| 退款（1） | POST | `/api/admin/member/refunds/{refundNo}/review` |
+| 文件（2） | POST / GET | `/api/admin/files/upload`、`/api/admin/files/traces` |
 
 ---
 
 ## 四、数据模型使用情况
 
-MySQL 脚本共 **25 张表**，其中 **14 张已被代码真实读写**：
+MySQL 脚本共 **29 张表**，覆盖：
 
-| 域 | 表 | 状态 |
-| --- | --- | --- |
-| 账号 | `app_user`、`app_sms_code`、`app_email_code`、`app_user_consent`、`app_user_privacy` | 已使用 |
-| 额度 | `app_quota_account`、`app_quota_flow` | 已使用 |
-| 后台 | `sys_admin`、`sys_admin_role`、`sys_role`、`sys_role_permission`、`sys_permission` | 已使用 |
-| 审计 | `sys_admin_login_log`、`sys_operation_log` | 已使用 |
-| 配置 | `sys_config` | 仅种子数据，代码未读取 |
-| 业务 | `app_cloud_task`、`app_deletion_audit`、`app_studio_template`、`app_model_package`、`app_id_spec`、`app_member_plan`、`app_user_member`、`app_order`、`app_refund`、`app_daily_stat` | **已建表，无接口** |
+- 账号与合规：`app_user`、`app_sms_code`、`app_email_code`、`app_user_consent`、`app_user_privacy`；
+- 额度：`app_quota_account`、`app_quota_flow`；
+- 后台与审计：`sys_admin`、`sys_admin_role`、`sys_role`、`sys_role_permission`、`sys_permission`、`sys_admin_login_log`、`sys_operation_log`、`sys_config`；
+- 素材：`app_studio_template`、`app_sticker_item`、`app_oss_object`；
+- 会员与支付：`app_member_plan`、`app_user_member`、`app_order`、`app_refund`；
+- 预留：`app_cloud_task`、`app_deletion_audit`、`app_model_package`、`app_id_spec`、`app_daily_stat` 等。
 
-H2 脚本是 MySQL 的**子集**（15 张表），只覆盖登录注册链路，用于免装数据库联调与测试。
+服务端没有原图、作品、工程与人脸特征表；抠图代理只在内存中转发，不写数据库、不写 OSS。
 
 ---
 
-## 五、关键业务规则（可配置）
+## 五、关键配置
 
 | 配置项 | 默认值 | 作用 |
 | --- | --- | --- |
-| `app.sms.dev-mode` | `true` | 开发模式：验证码固定且随响应返回，**上线必须改 false** |
-| `app.sms.dev-code` | `888888` | 开发模式固定验证码 |
-| `app.sms.expire-seconds` | `300` | 验证码有效期 |
-| `app.sms.resend-seconds` | `60` | 同号重发间隔 |
-| `app.sms.daily-limit` | `10` | 同号单日下发上限 |
-| `app.user.register-gift-quota` | `5` | 首次登录赠送额度 |
-| `app.user.default-agreement-version` | `V3.4` | 协议版本 |
-| `app.admin.login.fail-limit` | `5` | 连续失败锁定阈值 |
-| `app.admin.login.lock-minutes` | `30` | 锁定时长 |
-| `app.jwt.user-ttl-minutes` | `10080` | 用户令牌 7 天 |
-| `app.jwt.admin-ttl-minutes` | `720` | 管理令牌 12 小时 |
-| `app.cors.allowed-origins` | `localhost:5173` | 后台跨域白名单 |
-| `app.admin.bootstrap-accounts` | `admin/admin123`、`ops/ops123` | 启动引导账号（ops 首登必须改密） |
+| `server.port` | `3000` | 后端端口 |
+| `app.mail.provider` | `${MAIL_PROVIDER:log}` | `log` 不发信；`smtp` 走 QQ 邮箱 SMTP |
+| `app.mail.password` | `${MAIL_PASSWORD:}` | SMTP 授权码，仅环境变量注入 |
+| `app.mail.dev-mode` | `true` | 开发模式验证码固定 `888888` 且随响应回传 |
+| `app.sms.dev-mode` | `true` | 短信兼容接口开发模式 |
+| `app.wxpay.enabled` / `mock` | `false` / `true` | 默认 mock 支付，不联网、不产生真实扣款 |
+| `app.oss.*` | 桶 `photoshot-assets`，凭证为空 | 公共素材上传；凭证通过 `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` 注入 |
+| `app.matting.base-url` | `${MATTING_BASE_URL:http://127.0.0.1:5001}` | 电脑本机抠图服务地址 |
+| `app.matting.max-concurrent` | `2` | 代理并发上限 |
+| `app.matting.request-timeout-ms` | `30000` | 抠图请求超时 |
+| `llm.model` / `llm.api-key` | 空 | 为空时 `/api/ai/plan` 走规则解析；配置后走 OpenAI 兼容接口，异常或非法输出自动降级 |
+| `llm.timeout-ms` | `${LLM_TIMEOUT_MS:6000}` | 单次模型请求超时，默认 6000ms |
+| `app.jwt.user-ttl-minutes` / `admin-ttl-minutes` | `10080` / `720` | 用户 7 天 / 管理员 12 小时 |
+| `app.admin.bootstrap-accounts` | `admin/admin123`、`ops/ops123` | 引导账号，`ops` 首登必须改密 |
 
 ---
 
@@ -120,9 +145,11 @@ H2 脚本是 MySQL 的**子集**（15 张表），只覆盖登录注册链路，
 | 通用 | `0` / `10001` / `10002` | 成功 / 参数不合法 / 系统异常 |
 | 账号 | `20001` / `20002` / `20003` | 未登录 / 令牌过期 / 无权限或跨端 |
 | 账号 | `20010`~`20015` | 手机号非法 / 频控 / 单日上限 / 验证码错误 / 过期 / 封禁 |
+| 邮箱 | `20021` / `20023` / `20025` | 重发频控 / 验证码错误或已用 / SMTP 发送失败 |
 | 后台 | `30001`~`30007` | 登录失败 / 停用 / 锁定 / 账号已存在 / 不存在 / 原密码错 / 必须先改密 |
 | 额度 | `40001` / `40002` | 额度不足 / 幂等冲突 |
 | 云增强 | `50001` / `50002` | 任务忙 / 未授权（预留） |
+| 本机抠图 | `60001` / `60010` / `60011` / `60012` / `60013` | 文件不合法 / 服务未启动或不可达 / 抠图失败 / 并发繁忙 / 请求超时 |
 
 ---
 
@@ -130,15 +157,30 @@ H2 脚本是 MySQL 的**子集**（15 张表），只覆盖登录注册链路，
 
 | 项 | 结果 |
 | --- | --- |
-| JUnit 集成测试 | **25 / 25 通过**（真 HTTP + 真 SQL，每个测试类独立 H2 内存库） |
-| 冒烟脚本 `tools/_smoke.ps1` | **34 / 34 通过** |
-| MySQL 模式 | 已实跑：25 表导入 + 冒烟全绿 |
-| H2 模式 | 已实跑：自动建表 + 冒烟全绿 |
-| 测试文档 | `backend/demo/TESTING.md` |
+| JUnit 集成测试 | **68 / 68 通过**（14 个测试类，真 HTTP + 真 SQL，各测试类独立 H2 内存库） |
+| 真实联调 | OSS 素材 manifest、后台模板 / 贴纸 CRUD、邮箱登录、mock 支付退款已实测 |
+| 抠图联调 | `/api/ai/matte/health` 在线返回 `available=true`；`/api/ai/matte` 返回透明 PNG；停服返回 `60010` |
+
+| 测试类 | 用例数 | 覆盖内容 |
+| --- | ---: | --- |
+| `UserAuthApiTest` | 11 | 手机号登录、频控、协议、额度、隐私、跨端令牌、登出 |
+| `EmailAuthApiTest` | 6 | 邮箱验证码下发、频控、自动注册、一次性消费、SMTP 失败 |
+| `AdminAuthApiTest` | 9 | 登录、角色权限、分配、强制改密、重置、启停、审计 |
+| `AdminMaterialApiTest` | 3 | 模板 / 贴纸 CRUD、OSS 留痕校验、公开 manifest、审计员只读 |
+| `AdminUserApiTest` | 2 | 用户封禁 / 解封、额度调整与审计 |
+| `AdminMemberPlanApiTest` | 2 | 会员规格 CRUD / 上下架 |
+| `AdminOrderRefundApiTest` | 4 | 订单人工补发、退款审批与权益回滚 |
+| `PaymentApiTest` | 1 | 下单、mock 支付结算、查单 / 关闭、mock 退款幂等 |
+| `PlanApiTest` | 7 | 登录要求、规则映射虚化 / 风格 / 贴纸 / 证件照、云端确认、模糊与违规追问、参数校验、限流 |
+| `PlanLlmApiTest` | 2 | OpenAI 兼容请求、LLM 来源与合法步骤、非法能力输出降级规则模式 |
+| `PlanValidatorTest` | 11 | AI 计划步骤校验与规则解析 |
+| `MatteApiTest` | 5 | 抠图成功、鉴权与参数校验、超大文件、上游失败 / 超时 / 断连、健康检查、不落库断言 |
+| `ComplianceSchemaTest` | 4 | 无照片 / 人脸表、哈希与掩码、BCrypt、JWT 不含明文 |
+| `DemoApplicationTests` | 1 | Spring 上下文加载 |
 
 ```powershell
-cd ~\demo
-mvn test        # 25 个用例，不需要 MySQL
+cd backend/demo
+.\mvnw.cmd test        # 68 个用例，不需要 MySQL
 ```
 
 ---
@@ -147,26 +189,19 @@ mvn test        # 25 个用例，不需要 MySQL
 
 | 模块 | 现状 |
 | --- | --- |
-| 模板管理（上架/下架/预览） | 仅 `app_studio_template` 表 + 8 条种子数据 |
-| 云增强任务 | 仅 `app_cloud_task` / `app_deletion_audit` 表 |
-| 会员 / 订单 / 退款 | 仅 `app_member_plan` / `app_user_member` / `app_order` / `app_refund` 表 |
-| 额度后台调整 | 额度服务已就绪，未开放管理接口 |
-| 证件照规格 / 模型包 | 仅 `app_id_spec` / `app_model_package` 表 |
-| 数据统计 | 仅 `app_daily_stat` 表 |
-| C 端用户管理 | 无列表、无封禁接口（封禁能力在登录时已生效） |
-
-因此管理后台的模板 / 用户 / 会员 / 云任务 / 流水页面仍是 mock 数据。
+| 云增强任务 / 删除审计 | 仅 `app_cloud_task` / `app_deletion_audit` 表与管理端只读列表，无上传、回传、删除与审计写接口 |
+| 真实微信支付与退款 | mock 支付 / 退款闭环；真实商户凭证、回调验签与微信退款 API 未联调 |
+| AI 图像编辑 / 换装 | 未接 Qwen-Image-Edit 等生成模型；人脸检测 / 质检仍为模拟 |
+| 管理端剩余处置 | 云任务重试 / 取消 / 删除审计、CSV / 账单导出、批量操作、主题素材包 / 模型包编辑未实现 |
+| 权限点 | 角色控制菜单与核心写接口，个别读接口细粒度校验待补 |
+| 测试 | 管理后台组件 / E2E、小程序真机 / E2E、真实微信支付与 LLM Key 联调尚未覆盖 |
 
 ---
 
-## 九、已知限制（上线前需处理）
+## 九、已知限制（仅本机调试，不部署）
 
-1. **短信通道未接，邮箱通道已接**：邮箱走真实 SMTP（`app.mail.provider=smtp`，已实测投递 QQ 邮箱）；短信仍为 dev 模式，`app.sms.dev-mode=true` 时验证码随响应返回。
-2. **密钥是占位值**：`app.jwt.secret`、`app.phone.hash-secret` 需改为环境变量注入的随机值。
-3. **数据库密码明文**：当前写在 `application.yml`，部署时应走环境变量或配置中心。
-4. **登出是「伪登出」**：JWT 无服务端黑名单，登出只清端上令牌，旧令牌在有效期内仍可用。
-5. **无限流中间件**：目前只有验证码频控（DB 计数），接口级防刷需网关或 Redis 令牌桶。
-6. **列表无分页**：管理员列表、审计日志都是 `limit` 截断，数据量大时需改分页。
-7. **无 refresh token**：令牌过期后需重新登录。
-8. **H2 只覆盖登录注册**：其余 9 张业务表仅在 MySQL 脚本中存在。
-9. **SMTP 凭证写在配置文件里**：`app.mail.password` 目前带默认值，上线前必须改为环境变量 `MAIL_PASSWORD` 注入并轮换授权码。
+1. 配置中开发占位密钥、数据库密码、邮件授权码与 OSS 凭证不得直接用于部署；
+2. 开发模式验证码固定 `888888` 且随响应回传，仅用于本地调试；
+3. JWT 无服务端黑名单，登出只清端上令牌；
+4. 接口级限流、分页、refresh token 未实现；
+5. 本机抠图服务模型约 168 MB，不随 Git 分发；它是电脑本机服务，不是小程序端侧模型。

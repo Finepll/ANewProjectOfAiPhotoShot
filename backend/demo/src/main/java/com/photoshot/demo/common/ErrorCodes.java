@@ -11,6 +11,7 @@ public final class ErrorCodes {
     /* 通用 */
     public static final int PARAM_INVALID = 10001;
     public static final int INTERNAL_ERROR = 10002;
+    public static final int PLAN_TOO_FREQUENT = 10010;
 
     /* 账号与鉴权（F-SRV-01 / F-ACC-01） */
     public static final int UNAUTHORIZED = 20001;
@@ -59,6 +60,12 @@ public final class ErrorCodes {
     public static final int FILE_INVALID = 60001;
     public static final int OSS_NOT_CONFIGURED = 60002;
     public static final int OSS_UPLOAD_FAILED = 60003;
+
+    /* 本地人像抠图代理 */
+    public static final int MATTE_SERVICE_UNAVAILABLE = 60010;
+    public static final int MATTE_FAILED = 60011;
+    public static final int MATTE_SERVICE_BUSY = 60012;
+    public static final int MATTE_TIMEOUT = 60013;
 
     private ErrorCodes() {
     }

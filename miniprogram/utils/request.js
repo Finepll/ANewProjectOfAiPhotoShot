@@ -180,6 +180,13 @@ function logout() {
 }
 
 /* ==================== 会员与支付接口（F-PAY-01 ~ F-PAY-04） ==================== */
+/* ==================== AI 文本规划（F-STU-02） ==================== */
+
+/** 只发送文字，不上传照片；未配置模型时后端自动使用规则模式 */
+function createPlan(text) {
+  return request({ url: '/ai/plan', method: 'POST', data: { text: text }, timeout: 15000 })
+}
+
 
 /** 已上架会员规格：价格与权益全部以服务端为准 */
 function listMemberPlans() {
@@ -241,6 +248,7 @@ module.exports = {
   quotaFlows,
   listMemberPlans,
   fetchMemberStatus,
+  createPlan,
   createPayment,
   mockPaySuccess,
   mockRefundOrder,

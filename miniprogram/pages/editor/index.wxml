@@ -21,6 +21,9 @@
           catchtouchend="onTouchEnd"
           catchtouchcancel="onTouchEnd"
         ></canvas>
+        <view class="stage__matte" wx:if="{{ready}}">
+          <text class="tag {{matteState === 'service' ? 'tag--ink' : matteState === 'fallback' ? 'tag--tan' : ''}}">{{matteLabel}}</text>
+        </view>
         <view class="stage__hint" wx:if="{{ready}}">
           <text class="tag tag--ink">{{dragTarget === 'sticker' ? '拖动图像贴纸' : '拖动人像'}}</text>
           <text class="tiny">双指缩放请用下方滑块</text>
@@ -53,6 +56,17 @@
             >{{item.name}}</view>
           </view>
         </scroll-view>
+      </view>
+
+      <!-- AI 一句话编排（F-STU-02） -->
+      <view class="card plan-entry" bindtap="openPlanSheet">
+        <view class="between">
+          <view class="grow">
+            <view class="section-title__main">AI 一句话编排</view>
+            <view class="tiny">描述想要的效果，由后端解析成本机可执行步骤</view>
+          </view>
+          <text class="tag tag--ink">去描述</text>
+        </view>
       </view>
 
       <!-- 人像层变换（F-STU-03） -->
@@ -110,7 +124,7 @@
           />
           <text class="slider__val">{{offsetY}}</text>
         </view>
-        <view class="slider">
+        <view class="slider" wx:if="{{matteState !== 'service'}}">
           <text class="slider__label">抠图羽化</text>
           <slider
             class="grow"
@@ -127,8 +141,9 @@
         </view>
 
         <view class="notice" style="margin-top: 8rpx">
-          <text>F-ID-02</text>
-          <text class="grow">人像分割由端侧模型输出 alpha 通道，演示环境使用椭圆羽化近似，接口一致。</text>
+          <text>{{matteState === 'service' ? '真实抠图' : matteState === 'loading' ? '处理中' : '近似抠图'}}</text>
+          <text class="grow">{{matteHint}}</text>
+          <text wx:if="{{matteState === 'fallback'}}" class="tag tag--ink" bindtap="retryMatte">重试</text>
         </view>
       </view>
 
@@ -187,7 +202,7 @@
   <!-- 底部操作条：在文档流中占位，不覆盖可滚动内容 -->
   <view class="actions">
     <view class="btn btn--ghost btn--sm" bindtap="saveDraft">暂存</view>
-    <view class="btn btn--blue btn--sm" bindtap="runPipeline">智能编排</view>
+    <view class="btn btn--blue btn--sm" bindtap="openPlanSheet">智能编排</view>
     <view class="btn btn--primary grow {{exporting ? 'btn--disabled' : ''}}" bindtap="exportImage">
       {{exporting ? '导出中…' : '导出成品'}}
     </view>
@@ -249,23 +264,64 @@
   </view>
 </view>
 
-<!-- 编排进度（F-STU-02） -->
-<view class="mask" wx:if="{{showPipeline}}">
-  <view class="sheet">
-    <view class="sheet__title">多模型能力编排</view>
-    <view class="tiny">大模型中枢拆解需求 → 生成能力 DAG → 依次调用底层模型</view>
-    <view class="bar" style="margin: 22rpx 0 18rpx">
-      <view class="bar__inner" style="width: {{pipelinePercent + '%'}}"></view>
+<!-- AI 编排（F-STU-02）：点击遮罩空白关闭 -->
+<view class="mask" wx:if="{{showPlanSheet}}" catchtap="closePlanSheet">
+  <view class="sheet plan-sheet" catchtap="noop">
+    <view class="between">
+      <view class="sheet__title plan-sheet__title">AI 编排</view>
+      <text class="plan-close" catchtap="closePlanSheet">关闭</text>
     </view>
-    <view class="pipe" wx:for="{{pipeline}}" wx:key="key">
-      <view class="pipe__dot pipe__dot--{{item.state}}"></view>
-      <view class="grow">
-        <view class="pipe__title">{{item.title}}</view>
-        <view class="tiny">{{item.desc}}</view>
+    <view class="tiny">只发送这段文字给后端，照片不上传；未配置大模型时自动使用规则模式。</view>
+
+    <textarea
+      class="plan-input"
+      value="{{planText}}"
+      maxlength="200"
+      placeholder="例：背景虚化，暖色调，再加一个贴纸"
+      bindinput="onPlanInput"
+    ></textarea>
+    <view class="plan-examples">
+      <view
+        class="plan-example"
+        wx:for="{{planExamples}}"
+        wx:key="*this"
+        data-text="{{item}}"
+        bindtap="usePlanExample"
+      >{{item}}</view>
+    </view>
+    <view class="btn btn--primary btn--block {{planning ? 'btn--disabled' : ''}}" bindtap="submitPlan">
+      {{planning ? '解析中…' : '生成计划'}}
+    </view>
+
+    <view class="plan-error" wx:if="{{planError}}">{{planError}}</view>
+
+    <view class="plan-result" wx:if="{{planSource}}">
+      <view class="between">
+        <text class="tag {{planSource === 'LLM' ? 'tag--ink' : 'tag--tan'}}">{{planSourceLabel}}</text>
+        <text class="tiny" wx:if="{{planNo}}">{{planNo}}</text>
       </view>
-      <text class="pipe__state">
-        {{item.state === 'done' ? '完成' : item.state === 'run' ? '执行中' : '排队'}}
-      </text>
+      <view class="plan-explain">{{planExplain}}</view>
+      <view class="plan-clarify" wx:if="{{planNeedsClarification}}">{{planClarify}}</view>
+      <view class="plan-steps" wx:if="{{planSteps.length}}">
+        <view class="plan-step" wx:for="{{planSteps}}" wx:key="stepId">
+          <view class="between">
+            <view class="plan-step__title">
+              <text class="plan-step__no">{{index + 1}}</text>
+              <text>{{item.title}}</text>
+            </view>
+            <text class="{{item.statusClass}}">{{item.statusLabel}}</text>
+          </view>
+          <view class="tiny plan-step__detail">{{item.detail}}</view>
+        </view>
+      </view>
+      <view class="notice plan-notice" wx:if="{{planHasCloud}}">
+        <text>{{planCloudNotice}}</text>
+      </view>
+      <view class="plan-actions" wx:if="{{!planNeedsClarification}}">
+        <view class="btn btn--primary btn--block {{planCanApply ? '' : 'btn--disabled'}}" bindtap="applyPlan">
+          {{planActionLabel}}
+        </view>
+      </view>
     </view>
   </view>
 </view>

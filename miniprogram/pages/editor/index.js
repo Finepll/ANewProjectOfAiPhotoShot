@@ -3,6 +3,9 @@ const mock = require('../../utils/mock')
 const materials = require('../../utils/materials')
 const store = require('../../utils/store')
 const render = require('../../utils/render')
+const matte = require('../../utils/matte')
+const request = require('../../utils/request')
+const planModel = require('../../utils/plan')
 
 const EMPTY_TEMPLATE = {
   id: 'DEFAULT',
@@ -33,6 +36,9 @@ Page({
     offsetX: 0,
     offsetY: 0,
     feather: 0.22,
+    matteState: 'loading',
+    matteLabel: '抠图中…',
+    matteHint: '正在请求本机抠图服务；当前先显示原图近似结果。',
     // 背景虚化（F-STU-04）
     blur: 0,
     // 图层（F-EDT-03）
@@ -44,10 +50,27 @@ Page({
     ],
     showStickerSheet: false,
     showLayerSheet: false,
-    showPipeline: false,
-    pipeline: mock.PIPELINE_STEPS.map((item) => Object.assign({}, item, { state: 'wait' })),
-    pipelineIndex: -1,
-    pipelinePercent: 0,
+    showPlanSheet: false,
+    planText: '',
+    planning: false,
+    planExamples: [
+      '背景虚化，暖色调，加一个贴纸',
+      '冷色调，再加一个贴纸',
+      '做一张蓝底一寸证件照',
+      '动漫风，户外背景'
+    ],
+    planSource: '',
+    planSourceLabel: '',
+    planNo: '',
+    planExplain: '',
+    planSteps: [],
+    planNeedsClarification: false,
+    planClarify: '',
+    planHasCloud: false,
+    planCloudNotice: '',
+    planCanApply: false,
+    planActionLabel: '',
+    planError: '',
     exporting: false
   },
 
@@ -59,6 +82,11 @@ Page({
     this.bgImage = null
     this.bgLoadToken = 0
     this.materialsLoadSeq = 0
+    this.matteSeq = 0
+    this.planSeq = 0
+    this.planView = null
+    this.cutoutPath = ''
+    this.cutoutImage = null
     this.templateQuery = safeQuery
     const activeTemplate = app.globalData.activeTemplate
     const template =
@@ -104,6 +132,10 @@ Page({
   onUnload() {
     this.materialsLoadSeq = (this.materialsLoadSeq || 0) + 1
     this.bgLoadToken = (this.bgLoadToken || 0) + 1
+    this.matteSeq = (this.matteSeq || 0) + 1
+    if (this.cutoutPath) matte.release(this.cutoutPath)
+    this.cutoutPath = ''
+    this.cutoutImage = null
     this.canvas = null
     this.ctx = null
     this.image = null
@@ -272,6 +304,7 @@ Page({
             this.canvas.height = this.ch * this.dpr
             this.ctx.scale(this.dpr, this.dpr)
             this.paint()
+            this.loadMatte(src)
           })
           .catch(() => {
             wx.showToast({ title: '照片加载失败', icon: 'none' })
@@ -280,6 +313,72 @@ Page({
   },
 
   /* ---------------- 绘制 ---------------- */
+  /* ---------------- 本机真实抠图（失败时保留椭圆羽化降级） ---------------- */
+  loadMatte(src) {
+    if (!src) return
+    const seq = (this.matteSeq || 0) + 1
+    this.matteSeq = seq
+    if (this.cutoutPath) matte.release(this.cutoutPath)
+    this.cutoutPath = ''
+    this.cutoutImage = null
+    this.setData(
+      {
+        matteState: 'loading',
+        matteLabel: '抠图中…',
+        matteHint: '正在请求本机抠图服务；当前先显示原图近似结果。'
+      },
+      () => this.paint()
+    )
+    matte
+      .requestMatte(src)
+      .then((result) => {
+        if (seq !== this.matteSeq || !this.canvas) {
+          matte.release(result.cutoutPath)
+          return null
+        }
+        return render
+          .loadImage(this.canvas, result.cutoutPath)
+          .then((cutoutImage) => {
+            if (seq !== this.matteSeq || !this.canvas) {
+              matte.release(result.cutoutPath)
+              return
+            }
+            this.cutoutPath = result.cutoutPath
+            this.cutoutImage = cutoutImage
+            this.setData(
+              {
+                matteState: 'service',
+                matteLabel: '真实抠图',
+                matteHint: '已由本机抠图服务生成透明 PNG，照片不上云、不落库。'
+              },
+              () => this.paint()
+            )
+          })
+          .catch(() => {
+            matte.release(result.cutoutPath)
+            throw new Error('cutout load failed')
+          })
+      })
+      .catch((err) => {
+        if (seq !== this.matteSeq) return
+        this.cutoutImage = null
+        this.setData(
+          {
+            matteState: 'fallback',
+            matteLabel: '近似抠图',
+            matteHint: matte.describeError(err)
+          },
+          () => this.paint()
+        )
+      })
+  },
+
+  retryMatte() {
+    if (this.data.matteState === 'loading') return
+    const src = app.globalData.sourcePhoto
+    if (src) this.loadMatte(src)
+  },
+
   /** 背景图先缓存到 Canvas 图片对象；OSS 主图失败时回退本地占位图，再失败退化为渐变 */
   preloadBackground() {
     const bg = this.data.template && this.data.template.bg
@@ -369,12 +468,14 @@ Page({
     }
     // 人像固定最后绘制：拖动时始终压在贴纸之上
     if (visible.person && this.image) {
-      render.drawPerson(ctx, this.canvas, this.image, cw, ch, {
+      const realCutout = this.data.matteState === 'service' && this.cutoutImage
+      render.drawPerson(ctx, this.canvas, realCutout ? this.cutoutImage : this.image, cw, ch, {
         zoom: this.data.zoom,
         offsetX: this.data.offsetX,
         offsetY: this.data.offsetY,
         feather: this.data.feather,
-        filter: this.data.activeTheme.filter
+        filter: this.data.activeTheme.filter,
+        cutout: !!realCutout
       })
     }
     if (visible.theme) {
@@ -569,38 +670,191 @@ Page({
     })
   },
 
-  /* ---------------- F-STU-02 多模型能力编排 ---------------- */
-  runPipeline() {
-    if (this.data.showPipeline) return
+  /* ---------------- F-STU-02 大模型能力编排 ---------------- */
+  openPlanSheet() {
+    this.setData({ showPlanSheet: true, planError: '' })
+  },
+
+  closePlanSheet() {
+    if (this.data.planning) {
+      this.planSeq = (this.planSeq || 0) + 1
+    }
+    this.setData({ showPlanSheet: false, planning: false })
+  },
+
+  onPlanInput(e) {
+    this.setData({ planText: (e.detail && e.detail.value) || '' })
+  },
+
+  usePlanExample(e) {
+    this.setData({ planText: e.currentTarget.dataset.text || '' })
+  },
+
+  submitPlan() {
+    if (this.data.planning) return
+    const text = String(this.data.planText || '').trim()
+    if (!text) {
+      wx.showToast({ title: '先描述想要的效果', icon: 'none' })
+      return
+    }
+    if (text.length > 200) {
+      wx.showToast({ title: '描述控制在 200 字内', icon: 'none' })
+      return
+    }
+    const seq = (this.planSeq || 0) + 1
+    this.planSeq = seq
+    this.planView = null
     this.setData({
-      showPipeline: true,
-      pipeline: mock.PIPELINE_STEPS.map((item) => Object.assign({}, item, { state: 'wait' })),
-      pipelineIndex: -1,
-      pipelinePercent: 0
+      planning: true,
+      planError: '',
+      planSource: '',
+      planSourceLabel: '',
+      planNo: '',
+      planExplain: '',
+      planSteps: [],
+      planNeedsClarification: false,
+      planClarify: '',
+      planHasCloud: false,
+      planCloudNotice: '',
+      planCanApply: false,
+      planActionLabel: ''
     })
-    const steps = mock.PIPELINE_STEPS
-    let percent = 0
-    steps.forEach((step, index) => {
-      setTimeout(() => {
-        const pipeline = this.data.pipeline.map((item, i) =>
-          Object.assign({}, item, { state: i < index ? 'done' : i === index ? 'run' : 'wait' })
+    const stickerLib =
+      this.data.stickerLib && this.data.stickerLib.length ? this.data.stickerLib : mock.STICKERS
+    request
+      .createPlan(text)
+      .then((raw) => {
+        if (seq !== this.planSeq) return
+        const view = planModel.mapPlan(raw, {
+          matteState: this.data.matteState,
+          stickerLib: stickerLib,
+          fallbackStickers: mock.STICKERS
+        })
+        this.planView = view
+        this.setData({
+          planning: false,
+          planSource: view.source,
+          planSourceLabel: view.sourceLabel,
+          planNo: view.planNo,
+          planExplain: view.explain,
+          planSteps: view.steps,
+          planNeedsClarification: view.needsClarification,
+          planClarify: view.clarifyQuestion,
+          planHasCloud: view.hasCloud,
+          planCloudNotice: view.cloudNotice,
+          planCanApply: view.canApply,
+          planActionLabel: view.actionLabel
+        })
+      })
+      .catch((err) => {
+        if (seq !== this.planSeq) return
+        this.planView = null
+        this.setData({
+          planning: false,
+          planError: this.describePlanError(err)
+        })
+      })
+  },
+
+  describePlanError(err) {
+    const code = err && err.code
+    const message = (err && err.message) || ''
+    if (code === 20001 || code === 20002) return '登录态已失效，请返回“我的”重新登录。'
+    if (code === 10010) return message || '描述过于频繁，请稍后再试。'
+    if (message.indexOf('格式异常') > -1) return '后端接口尚未更新，请重启本地后端后再试。'
+    if (!code || code === -1) {
+      if (message.indexOf('url not in domain list') > -1) {
+        return '后端域名未放行：开发者工具请勾选“不校验合法域名”，真机请配置局域网地址。'
+      }
+      return message || '无法连接后端，请确认本地服务已启动。'
+    }
+    return message || '规划失败，请稍后重试。'
+  },
+
+  applyPlan() {
+    const view = this.planView
+    if (!view || !view.canApply || !this.data.planCanApply) return
+
+    if (view.actionKind === 'idphoto' && view.idPhoto) {
+      const spec = mock.ID_SPECS.find((item) => item.id === view.idPhoto.specId)
+      if (!spec) {
+        wx.showToast({ title: '该证件照规格不可用', icon: 'none' })
+        return
+      }
+      app.globalData.activeSpec = spec
+      app.globalData.activeIdBackdropColor = view.idPhoto.bgColor || ''
+      this.setData({ showPlanSheet: false, planning: false })
+      wx.navigateTo({ url: '/pages/idphoto/index' })
+      return
+    }
+
+    const patch = {}
+    const stickers = (this.data.stickers || []).slice()
+    const seenActions = {}
+    let appliedCount = 0
+    let alreadyPresent = false
+    ;(view.visualSteps || []).forEach((step) => {
+      if (!step.apply) return
+      if (step.action === 'blur') {
+        patch.blur = step.apply.blur
+        if (!seenActions.blur) appliedCount += 1
+        seenActions.blur = true
+        return
+      }
+      if (step.action === 'theme') {
+        const theme = (this.data.themePacks || []).find((item) => item.id === step.apply.themeId)
+        if (theme) {
+          patch.activeTheme = theme
+          if (!seenActions.theme) appliedCount += 1
+          seenActions.theme = true
+        }
+        return
+      }
+      if (step.action === 'sticker') {
+        const item = planModel.resolveSticker(
+          step.apply.stickerId,
+          this.data.stickerLib || [],
+          mock.STICKERS
         )
-        this.setData({ pipeline, pipelineIndex: index })
-      }, 620 * index)
-
-      const timer = setInterval(() => {
-        percent = Math.min(100, percent + Math.round(step.cost / 2))
-        this.setData({ pipelinePercent: percent })
-        if (percent >= 100) clearInterval(timer)
-      }, 90)
+        if (item && !stickers.some((sticker) => sticker.id === item.id)) {
+          stickers.push(Object.assign({}, item))
+          appliedCount += 1
+        } else if (item) {
+          alreadyPresent = true
+        }
+      }
     })
+    if (stickers.length !== (this.data.stickers || []).length) patch.stickers = stickers
 
-    setTimeout(() => {
-      const pipeline = this.data.pipeline.map((item) => Object.assign({}, item, { state: 'done' }))
-      this.setData({ pipeline, pipelinePercent: 100 })
-      wx.showToast({ title: '编排完成', icon: 'success' })
-      setTimeout(() => this.setData({ showPipeline: false }), 700)
-    }, 620 * steps.length + 400)
+    const shouldRetryMatte =
+      view.actionKind === 'matte' ||
+      (view.steps || []).some((step) => step.action === 'matte' && step.valid)
+    if (!appliedCount && !shouldRetryMatte) {
+      wx.showToast({ title: alreadyPresent ? '该贴纸已在画布' : '没有可用的本机步骤', icon: 'none' })
+      return
+    }
+
+    this.setData(patch, () => {
+      this.preloadStickerImages()
+      this.paint()
+      if (
+        shouldRetryMatte &&
+        this.data.matteState !== 'service' &&
+        this.data.matteState !== 'loading'
+      ) {
+        this.retryMatte()
+      }
+      this.setData({ showPlanSheet: false })
+      wx.showToast({
+        title: appliedCount ? '已应用 ' + appliedCount + ' 项' : '已重试本机抠图',
+        icon: appliedCount ? 'success' : 'none'
+      })
+    })
+  },
+
+  /** 兼容旧入口命名 */
+  runPipeline() {
+    this.openPlanSheet()
   },
 
   /* ---------------- F-EDT-03 临时暂存 ---------------- */
@@ -637,7 +891,7 @@ Page({
           type: 'studio',
           width: destWidth,
           height: destHeight,
-          source: '端侧生成',
+          source: this.data.matteState === 'service' ? '真实抠图 · 本机服务' : '近似抠图 · 降级',
           template: this.data.template,
           theme: this.data.activeTheme
         }

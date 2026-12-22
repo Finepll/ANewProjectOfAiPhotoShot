@@ -43,7 +43,7 @@ public class PlanValidator {
 
     private static final Set<String> SPECS = Set.of("1IN", "2IN", "SMALL_1IN", "SMALL_2IN");
     private static final Set<String> LUT_PRESETS =
-            Set.of("WARM", "COOL", "MONO", "PIXEL", "SHARPEN", "OUTLINE");
+            Set.of("WARM", "COOL", "MONO", "FILM", "PIXEL", "SOFT", "SHARPEN", "OUTLINE");
     private static final Set<String> STYLES = Set.of("ILLUSTRATION", "ANIME", "COMIC");
     private static final Set<String> SCENES = Set.of("STUDIO", "OUTDOOR", "OFFICE", "PURE");
     private static final String HEX_COLOR = "^#[0-9A-Fa-f]{6}$";

@@ -2,7 +2,7 @@
   <view class="brand">
     <view class="brand__logo">◎</view>
     <view class="brand__title">AI 照相馆</view>
-    <view class="brand__sub">拍一张，交给影棚 · 端侧处理，照片不出本机</view>
+    <view class="brand__sub">拍一张，交给影棚 · 本机处理，照片不上云</view>
   </view>
 
   <view class="card">
@@ -65,7 +65,7 @@
     </view>
     <view class="rule">1. 仅允许上传本人肖像；使用他人照片合成将由上传者承担肖像权责任。</view>
     <view class="rule">2. 禁止用于伪造证件、恶搞他人或任何商业侵权场景，系统保留拒绝服务与追责权利。</view>
-    <view class="rule">3. 照片默认不出本机、不建立长期作品库；云增强必须逐次显式授权，结果回传后即时删除。</view>
+    <view class="rule">3. 照片不上云、不建立长期作品库；真实抠图经局域网送到本机服务处理且不落库；云增强必须逐次显式授权，结果回传后即时删除。</view>
     <view class="rule">4. 协议记录版本、签署时间与设备标识，本机留存一份签署凭证，便于随时核验。</view>
   </view>
 </view>

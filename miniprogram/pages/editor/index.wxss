@@ -40,6 +40,14 @@
   gap: 12rpx;
 }
 
+.stage__matte {
+  position: absolute;
+  right: 20rpx;
+  top: 20rpx;
+  display: flex;
+  align-items: center;
+}
+
 .stage__loading {
   position: absolute;
   inset: 0;
@@ -242,44 +250,131 @@
   background: var(--c-blue-soft);
 }
 
-/* ---------- 编排 ---------- */
-.pipe {
+/* ---------- AI 编排 ---------- */
+.plan-entry {
+  padding: 22rpx 26rpx;
+}
+
+.plan-sheet {
+  max-height: 88vh;
+}
+
+.plan-sheet__title {
+  margin-bottom: 0;
+}
+
+.plan-close {
+  padding: 8rpx 0 8rpx 24rpx;
+  font-size: 24rpx;
+  color: var(--c-ink-2);
+}
+
+.plan-input {
+  width: 100%;
+  height: 150rpx;
+  margin-top: 20rpx;
+  padding: 18rpx 20rpx;
+  border: 2rpx solid var(--c-tan);
+  border-radius: 0;
+  background: var(--c-cream);
+  color: var(--c-ink);
+  font-size: 27rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.plan-examples {
   display: flex;
-  align-items: center;
-  gap: 16rpx;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin: 16rpx 0 20rpx;
+}
+
+.plan-example {
+  padding: 10rpx 18rpx;
+  border-radius: 0;
+  background: var(--c-blue-soft);
+  color: var(--c-ink-2);
+  font-size: 22rpx;
+}
+
+.plan-error {
+  margin-top: 18rpx;
+  padding: 18rpx 20rpx;
+  border-left: 6rpx solid var(--c-tan);
+  background: var(--c-tan-soft);
+  color: var(--c-ink);
+  font-size: 23rpx;
+}
+
+.plan-result {
+  margin-top: 24rpx;
+  padding-top: 24rpx;
+  border-top: 2rpx solid var(--c-line);
+}
+
+.plan-explain {
+  margin-top: 14rpx;
+  color: var(--c-ink);
+  font-size: 27rpx;
+  line-height: 1.55;
+}
+
+.plan-clarify {
+  margin-top: 16rpx;
+  padding: 18rpx 20rpx;
+  background: var(--c-blue-soft);
+  color: var(--c-ink);
+  font-size: 25rpx;
+}
+
+.plan-steps {
+  margin-top: 18rpx;
+}
+
+.plan-step {
   padding: 18rpx 0;
   border-bottom: 2rpx solid var(--c-line);
 }
 
-.pipe:last-child {
+.plan-step:last-child {
   border-bottom: none;
 }
 
-.pipe__dot {
-  width: 20rpx;
-  height: 20rpx;
-  border-radius: 50%;
-  background: var(--c-line);
-  flex: none;
+.plan-step__title {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  color: var(--c-ink);
+  font-size: 26rpx;
+  font-weight: 600;
 }
 
-.pipe__dot--run {
-  background: var(--c-tan);
-  box-shadow: 0 0 0 6rpx rgba(167, 154, 138, 0.24);
-}
-
-.pipe__dot--done {
+.plan-step__no {
+  width: 34rpx;
+  height: 34rpx;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: var(--c-ink);
-}
-
-.pipe__title {
-  font-size: 27rpx;
+  color: var(--c-cream);
+  font-size: 20rpx;
   font-weight: 500;
 }
 
-.pipe__state {
-  font-size: 22rpx;
-  color: var(--c-ink-3);
+.plan-step__detail {
+  margin-top: 8rpx;
+  padding-left: 46rpx;
+  line-height: 1.55;
+}
+
+.plan-notice {
+  align-items: flex-start;
+  margin-top: 18rpx;
+}
+
+.plan-actions {
+  margin-top: 22rpx;
 }
 
 /* ---------- 底部操作条 ---------- */

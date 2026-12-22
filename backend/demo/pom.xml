@@ -137,6 +137,10 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+        <configuration>
+          <!-- 按操作系统顺序选择 IPv4/IPv6，适配纯 IPv6 热点等网络环境 -->
+          <jvmArguments>-Djava.net.preferIPv6Addresses=system</jvmArguments>
+        </configuration>
       </plugin>
 
       <!-- Maven编译插件，指定JDK编译版本，配置lombok注解处理器 -->

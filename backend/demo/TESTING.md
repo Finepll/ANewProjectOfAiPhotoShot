@@ -1,8 +1,8 @@
-# 后端测试指南（AI 照相馆 · 账号与权限模块）
+# 后端测试指南（AI 照相馆）
 
 > 适用版本：`backend/demo`（Spring Boot 4.1.1 + JDK 21 + JdbcTemplate）
-> 覆盖范围：C 端手机号登录/自动注册、协议存证、隐私开关、额度流水；管理端分配制登录、强制改密、账号分配、审计日志。
-> 不在覆盖范围：模板、云增强任务、会员/订单、统计报表（只有表结构，接口尚未实现）。
+> 覆盖范围：邮箱 / 手机号登录与自动注册、协议存证、隐私开关、额度流水；管理员登录、分配、强制改密与审计；模板 / 贴纸与 OSS 留痕；公开素材 manifest；会员规格、订单、mock 支付 / 退款；AI 计划校验；本机抠图代理与降级。
+> 不在覆盖范围：云增强任务与删除审计写链路、真实微信支付 / 退款回调、真实 LLM Key 联调、后台 CSV / 账单导出与批量操作；自动化测试不依赖真实 MySQL、OSS 或邮件服务器。
 
 ---
 
@@ -41,7 +41,7 @@ cd aAiPhotoShot\backend\demo
 mvn spring-boot:run
 ```
 
-- 脚本含 24 条 `DROP TABLE`，**重跑等于清库重建**；
+- 脚本含 29 条 `DROP TABLE`，**重跑等于清库重建**；
 - `application.yml` 里 `spring.sql.init.mode: never`，所以**必须手动导入**，应用不会自动建表；
 - 密码写在 `application.yml` 的 `spring.datasource.password`。
 
@@ -177,6 +177,35 @@ Invoke-RestMethod "$base/api/user/auth/me" -Headers $h | ConvertTo-Json -Depth 5
 
 > 上线切换：`app.mail.dev-mode=false`（不再回传验证码）+ 用 `MAIL_PASSWORD` 环境变量注入授权码。
 
+### 2.2 本机抠图代理（真实透明 PNG）
+
+前提：先启动 `matting-service`（`127.0.0.1:5001`），再启动后端 `3000`；需要一个 C 端用户令牌（可用 2.1 登录返回的 `token`）。
+
+```powershell
+$base = 'http://127.0.0.1:3000'
+$token = '<登录返回的 token>'
+
+# 1) 抠图服务健康检查（需用户令牌）
+Invoke-RestMethod "$base/api/ai/matte/health" -Headers @{ Authorization = "Bearer $token" } | ConvertTo-Json -Depth 4
+
+# 2) 上传一张人像，返回 Base64 PNG（示例图片可自备）
+$resp = curl.exe -s -X POST "$base/api/ai/matte" -H "Authorization: Bearer $token" -F "file=@..\..\matting-service\test.png"
+$json = $resp | ConvertFrom-Json
+$json.code; $json.data.engine; $json.data.imageBase64.Length
+
+# 3) 停掉 matting-service 后重试：预期 code=60010（降级提示），健康检查 available=false
+```
+
+| 场景 | 期望 |
+| --- | --- |
+| 服务在线 + 合法人像 | HTTP 200，`code=0`，返回可解码的 PNG Base64，引擎标识 `u2net_human_seg` |
+| 未带令牌 | 鉴权失败（未登录），不调用上游 |
+| 空文件 / 非图片 / 超大文件 | `code=60001`（文件不合法） |
+| 抠图服务未启动 / 超时 / 断连 | `code=60010` / `60013` / `60011`，不写库、不写 OSS |
+| 抠图服务直连检查 | `Invoke-RestMethod http://127.0.0.1:5001/health` 返回 `status=ok`、`engine=u2net_human_seg` |
+
+> 自动化对应测试类：`MatteApiTest`（5 项，内置假上游，不依赖真实 `matting-service`）。
+
 ## 三、接口一览
 
 ### 3.1 公共接口（免登录白名单）
@@ -184,6 +213,7 @@ Invoke-RestMethod "$base/api/user/auth/me" -Headers $h | ConvertTo-Json -Depth 5
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/health` | 健康检查（服务 + 数据库连通性 + 短信是否 dev 模式） |
+| GET | `/api/materials/manifest` | 已上架模板 / 贴纸公开清单 |
 | POST | `/api/log/save` | 前端日志上报（body：`{"type":"error","message":"..."}`，无返回体） |
 | POST | `/api/user/auth/code` | 下发登录验证码 |
 | POST | `/api/user/auth/email/code` | 下发邮箱登录验证码（SMTP） |
@@ -202,6 +232,9 @@ Invoke-RestMethod "$base/api/user/auth/me" -Headers $h | ConvertTo-Json -Depth 5
 | PUT | `/api/user/auth/privacy` | 更新隐私开关 |
 | GET | `/api/user/auth/quota/flows?limit=20` | 额度流水（1~100） |
 | POST | `/api/user/auth/logout` | 退出登录（JWT 无状态，端上删令牌即可） |
+| POST | `/api/ai/plan` | 自然语言 → 步骤计划（统一响应、10 次/分钟限流、无模型 Key 时规则降级，已接入小程序编辑器） |
+| POST | `/api/ai/matte` | 本机抠图代理，multipart `file`，返回 Base64 PNG |
+| GET | `/api/ai/matte/health` | 本机抠图服务可用性 |
 
 ### 3.3 管理端接口（需管理员令牌）
 
@@ -365,13 +398,23 @@ Invoke-RestMethod "$base/api/user/auth/me" -Headers $h | ConvertTo-Json -Depth 5
 
 ```powershell
 cd G:\system_computer\dangd\Documents\aaatestcodex\aAiPhotoShot\backend\demo
-mvn test          # 25 个用例，约 25 秒
+mvn test          # 68 个用例，14 个测试类
 ```
 
 | 测试类 | 用例数 | 覆盖内容 |
 | --- | --- | --- |
 | `UserAuthApiTest` | 11 | 健康检查、未登录 401、手机号校验、60 秒频控、错验证码、自动注册、赠额度幂等、协议撤回/重签、隐私开关、跨端令牌、登出 |
+| `EmailAuthApiTest` | 6 | 邮箱验证码下发、频控、自动注册、一次性消费、SMTP 失败与不留记录 |
 | `AdminAuthApiTest` | 9 | 登录失败/成功、角色与权限、分配账号、重复账号、首登强制改密硬闸门、重置密码、停用/启用、不能停用自己、审计日志 |
+| `AdminMaterialApiTest` | 3 | 模板/贴纸 CRUD、上传留痕校验、公开 manifest、审计员只读边界 |
+| `AdminUserApiTest` | 2 | 用户封禁/解封、额度调整与审计 |
+| `AdminMemberPlanApiTest` | 2 | 会员规格 CRUD 与上下架 |
+| `AdminOrderRefundApiTest` | 4 | 订单人工补发、退款审批与权益回滚 |
+| `PaymentApiTest` | 1 | 下单、mock 支付结算、查单/关闭、mock 退款幂等 |
+| `PlanApiTest` | 7 | 登录要求、规则映射虚化 / 风格 / 贴纸 / 证件照、云端确认、模糊与违规追问、参数校验、10 次/分钟限流 |
+| `PlanLlmApiTest` | 2 | 本地 OpenAI 兼容桩验证请求协议、LLM 来源与合法步骤、非法能力输出降级规则模式 |
+| `PlanValidatorTest` | 11 | AI 计划步骤校验与规则解析 |
+| `MatteApiTest` | 5 | 抠图成功、鉴权与参数校验、超大文件、上游失败/超时/断连、健康检查、OSS 与协议表不落库断言 |
 | `ComplianceSchemaTest` | 4 | 无图片/人脸表、手机号只存哈希与掩码、密码 BCrypt、验证码哈希、JWT 不含明文手机号 |
 | `DemoApplicationTests` | 1 | Spring 上下文加载 |
 
@@ -418,7 +461,7 @@ cmd /c "mysql -uroot -p photoshot < aAiPhotoShot\backend\demo\src\main\resources
 cmd /c "mysql -uroot -p photoshot < aAiPhotoShot\backend\demo\src\main\resources\db\data.sql"
 ```
 
-> 注意：重置会执行 24 条 `DROP TABLE`。仅用于开发库。
+> 注意：重置会执行 29 条 `DROP TABLE`。仅用于开发库。
 
 ---
 
@@ -493,18 +536,22 @@ UPDATE photoshot.sys_admin SET must_change_password = 0 WHERE username = 'ops';
 
 ## 十、测试边界（避免误判为 Bug）
 
-以下内容**本版未实现**，只有数据库表与种子数据，接口返回 404 属正常：
+以下内容**本版未实现或不完整**，对应接口返回 404 或仅界面演示，属正常：
 
-- 模板管理（`app_studio_template`）
-- 云增强任务与删除审计（`app_cloud_task` / `app_deletion_audit`）
-- 会员、订单、退款（`app_member_plan` / `app_user_member` / `app_order` / `app_refund`）
-- 证件照规格、模型包、日报统计（`app_id_spec` / `app_model_package` / `app_daily_stat`）
-- 额度后台调整接口（表与幂等机制已就绪，接口未开）
+- 云增强任务提交 / 回传 / 即时删除 / 删除审计写接口（仅 `app_cloud_task` / `app_deletion_audit` 表与管理端只读列表）；
+- 真实微信支付回调验签、真实退款 API（默认 mock 通道，`WXPAY_ENABLED=false`）；
+- 真实 LLM Key 联调（`llm.model` / `llm.api-key` 为空时 `/api/ai/plan` 走规则解析；自动化测试已用本地 OpenAI 兼容桩覆盖 LLM 来源与非法输出降级）；
+- 管理后台云任务重试 / 取消 / 批量重试、CSV 与账单导出、批量操作、主题素材包 / 模型包编辑；
+- 小程序人脸检测 / 质检真实模型、云端生成步骤执行；
+- 证件照规格、模型包、日报统计暂无对外管理接口（`app_id_spec` / `app_model_package` / `app_daily_stat`）。
+
+已真实可测（不要误判为未实现）：模板 / 贴纸 CRUD 与上下架、OSS 上传留痕、公开 manifest、用户封禁 / 解封与额度调整、会员规格 CRUD、订单人工补发、退款审批（联动 mock 退款）、本机抠图代理。
 
 另外：
 
-- `app.sms.dev-mode=true` 只用于开发/演示，**上线前必须改为 false 并接真实短信通道**，否则验证码会随响应回传；
-- JWT 密钥、手机号哈希密钥当前是开发占位值，上线前必须换成环境变量注入的随机密钥；
+- 本机抠图服务未启动时，`/api/ai/matte` 返回业务码 `60010`（HTTP 200），这是预期降级，不是 500；
+- `app.mail.dev-mode=true` / `app.sms.dev-mode=true` 仅用于开发与测试，验证码固定 `888888` 并随响应回传；
+- JWT 密钥、手机号哈希密钥、数据库密码、SMTP 授权码与 OSS 凭证不得直接用于部署，需改为环境变量注入；
 - 管理后台默认只允许 `http://localhost:5173` 跨域（`app.cors.allowed-origins`）。
 
 ---

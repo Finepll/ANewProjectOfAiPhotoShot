@@ -14,6 +14,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
+import java.io.ByteArrayOutputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -88,6 +89,38 @@ public abstract class ApiTestBase {
 
     protected ApiResponse post(String path, String token, Object body) {
         return send("POST", path, token, body);
+    }
+
+    protected ApiResponse postMultipart(String path, String token, String fieldName, String filename,
+                                        String contentType, byte[] content) {
+        try {
+            String boundary = "----PhotoshotTest" + UUID.randomUUID().toString().replace("-", "");
+            ByteArrayOutputStream body = new ByteArrayOutputStream();
+            body.writeBytes(("--" + boundary + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            body.writeBytes(("Content-Disposition: form-data; name=\"" + fieldName
+                    + "\"; filename=\"" + filename + "\"\r\n").getBytes(StandardCharsets.UTF_8));
+            body.writeBytes(("Content-Type: " + contentType + "\r\n\r\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+            body.writeBytes(content);
+            body.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.US_ASCII));
+
+            HttpRequest.Builder builder = HttpRequest.newBuilder(
+                            URI.create("http://127.0.0.1:" + port + path))
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()));
+            if (token != null) {
+                builder.header("Authorization", "Bearer " + token);
+            }
+            HttpResponse<String> response = http.send(builder.build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            JsonNode node = response.body() == null || response.body().isBlank()
+                    ? json.createObjectNode()
+                    : json.readTree(response.body());
+            return new ApiResponse(response.statusCode(), node);
+        } catch (Exception e) {
+            throw new IllegalStateException("POST multipart " + path + " 调用失败", e);
+        }
     }
 
     protected ApiResponse put(String path, String token, Object body) {

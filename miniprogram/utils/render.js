@@ -1,7 +1,6 @@
 /**
- * 端侧合成引擎（F-STU-02 / F-ID-02 / F-EDT-* 的渲染底座）
- * 说明：真实抠图由端侧分割模型输出 alpha 通道（见功能报告 1.5 端侧模型预算），
- *      演示环境用「椭圆羽化遮罩 + 人脸回贴」近似，接口保持一致，后续换成模型输出即可。
+ * 合成渲染引擎（F-STU-02 / F-ID-02 / F-EDT-*）
+ * 说明：真实抠图由本机抠图服务输出透明 PNG；服务不可用时回退为椭圆羽化近似。
  */
 
 /** 创建 canvas 图片对象 */
@@ -96,8 +95,8 @@ function drawPerson(ctx, canvas, image, width, height, options) {
     ctx.filter = 'none'
   } catch (e) {}
 
-  // 羽化遮罩：模拟端侧抠图输出的 alpha 通道
-  if (feather > 0) {
+  // 仅在降级模式下使用羽化遮罩；真实透明 PNG 自带 alpha，不能再擦除
+  if (feather > 0 && !opt.cutout) {
     const gradient = ctx.createRadialGradient(
       width / 2 + offsetX,
       height * 0.46 + offsetY,
@@ -195,7 +194,8 @@ function compose(canvas, ctx, width, height, payload) {
       offsetX: data.offsetX,
       offsetY: data.offsetY,
       feather: data.feather,
-      filter: data.filter
+      filter: data.filter,
+      cutout: data.cutout
     })
   }
   applyTheme(ctx, canvas, width, height, data.theme)

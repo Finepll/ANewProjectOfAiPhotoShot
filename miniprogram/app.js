@@ -24,6 +24,7 @@ App({
     // 当前选中的模板 / 证件照规格
     activeTemplate: null,
     activeSpec: null,
+    activeIdBackdropColor: '',
     // 最近一次导出的成品（用于 result 页）
     lastResult: null,
     // 余额/额度（演示数据，正式环境由服务端下发）
