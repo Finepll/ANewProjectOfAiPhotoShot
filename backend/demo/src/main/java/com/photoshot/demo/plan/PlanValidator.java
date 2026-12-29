@@ -23,7 +23,7 @@ public class PlanValidator {
             Set.of("ID_PHOTO", "STUDIO", "STYLE", "COMPOSITE", "UNKNOWN");
 
     private static final Set<String> FORBIDDEN =
-            Set.of("FACE_SWAP", "ID_FORGE", "FREE_PROMPT", "FACE_FEATURE_EXTRACT");
+            Set.of("FACE_SWAP", "ID_FORGE", "FACE_FEATURE_EXTRACT");
 
     /** capability → 允许的执行位置 */
     private static final Map<String, Set<String>> ALLOWED_EXECUTION = Map.ofEntries(
@@ -38,7 +38,8 @@ public class PlanValidator {
             Map.entry("EXPORT_BUNDLE", Set.of("DEVICE")),
             Map.entry("STYLE_TRANSFER", Set.of("CLOUD")),
             Map.entry("GEN_BACKGROUND", Set.of("CLOUD")),
-            Map.entry("TRY_ON", Set.of("CLOUD"))
+            Map.entry("TRY_ON", Set.of("CLOUD")),
+            Map.entry("IMAGE_EDIT", Set.of("CLOUD"))
     );
 
     private static final Set<String> SPECS = Set.of("1IN", "2IN", "SMALL_1IN", "SMALL_2IN");

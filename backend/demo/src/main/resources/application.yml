@@ -141,6 +141,40 @@ app:
     max-concurrent: 2
     engine: u2net_human_seg
 
+  cloud:
+    # 云端生成：私有桶保存原图（任务结束即删）与结果（保留 30 天，定时清理）
+    enabled: ${CLOUD_GEN_ENABLED:true}
+    endpoint: ${CLOUD_OSS_ENDPOINT:${OSS_ENDPOINT:https://oss-cn-hangzhou.aliyuncs.com}}
+    access-key-id: ${CLOUD_OSS_ACCESS_KEY_ID:${OSS_ACCESS_KEY_ID:}}
+    access-key-secret: ${CLOUD_OSS_ACCESS_KEY_SECRET:${OSS_ACCESS_KEY_SECRET:}}
+    private-bucket: ${CLOUD_PRIVATE_BUCKET:ai-photo-shot}
+    input-prefix: cloud/input
+    result-prefix: cloud/result
+    result-retention-days: 30
+    # 并发上限按标准接：默认 4，超出的任务进入有界队列
+    max-concurrent: ${CLOUD_MAX_CONCURRENT:4}
+    queue-capacity: 20
+    max-active-per-user: 2
+    max-file-bytes: 10485760
+    max-result-bytes: 20971520
+    qwen-url-expire-seconds: 600
+    result-url-expire-seconds: 3600
+    max-retries: 2
+    retry-backoff-ms: 800
+    request-timeout-ms: 300000   # 单次生成最长等待 5 分钟；超时不自动重试，交由用户手动重新上传
+    connect-timeout-ms: 10000
+    download-timeout-ms: 60000
+    cleanup-interval-ms: 3600000
+    cleanup-initial-delay-ms: 60000
+    stale-task-minutes: 120
+    qwen:
+      # 可填完整地址；留空时从 llm.base-url（若为通义工作空间兼容地址）推导
+      api-url: ${QWEN_IMAGE_API_URL:}
+      # 留空复用 LLM_API_KEY
+      api-key: ${QWEN_IMAGE_API_KEY:}
+      model: ${QWEN_IMAGE_MODEL:qwen-image-3.0-pro}
+      size: ${QWEN_IMAGE_SIZE:}
+
 # =====================================================================
 # 语义层模型配置：豆包（火山方舟）OpenAI 兼容接口
 # model 填控制台接入点 ID（ep-xxxxxxxx）或 Model ID；api-key 与 model 任一为空即降级到规则解析

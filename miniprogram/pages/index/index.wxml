@@ -44,7 +44,7 @@
         <view class="privacy__title">
           {{privacy.localMode ? '本地隐私模式已开启' : '本地隐私模式已关闭'}}
         </view>
-        <view class="tiny">照片不上云；本机抠图与合成不持久化</view>
+        <view class="tiny">本机抠图与合成不上云；云端生成需逐次授权</view>
       </view>
     </view>
     <view class="privacy__arrow">查看隐私看板 ›</view>

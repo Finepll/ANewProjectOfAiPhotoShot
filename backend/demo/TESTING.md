@@ -1,8 +1,8 @@
 # 后端测试指南（AI 照相馆）
 
 > 适用版本：`backend/demo`（Spring Boot 4.1.1 + JDK 21 + JdbcTemplate）
-> 覆盖范围：邮箱 / 手机号登录与自动注册、协议存证、隐私开关、额度流水；管理员登录、分配、强制改密与审计；模板 / 贴纸与 OSS 留痕；公开素材 manifest；会员规格、订单、mock 支付 / 退款；AI 计划校验；本机抠图代理与降级。
-> 不在覆盖范围：云增强任务与删除审计写链路、真实微信支付 / 退款回调、真实 LLM Key 联调、后台 CSV / 账单导出与批量操作；自动化测试不依赖真实 MySQL、OSS 或邮件服务器。
+> 覆盖范围：邮箱 / 手机号登录与自动注册、协议存证、隐私开关、额度流水；管理员登录、分配、强制改密与审计；模板 / 贴纸与 OSS 留痕；公开素材 manifest；会员规格、订单、mock 支付 / 退款；AI 计划校验；本机抠图 / 质检代理；云端生成任务、取消、额度回滚、原图删除与 30 天清理审计。
+> 自动化覆盖边界：自动化测试用本地假 Qwen 服务与内存私有存储，不依赖真实 MySQL、OSS 或邮件服务器；真实微信支付 / 退款回调、后台 CSV / 账单导出与批量操作尚未纳入自动化。云端生成已另按 2.3 完成一次真实单张联调。
 
 ---
 
@@ -177,9 +177,9 @@ Invoke-RestMethod "$base/api/user/auth/me" -Headers $h | ConvertTo-Json -Depth 5
 
 > 上线切换：`app.mail.dev-mode=false`（不再回传验证码）+ 用 `MAIL_PASSWORD` 环境变量注入授权码。
 
-### 2.2 本机抠图代理（真实透明 PNG）
+### 2.2 本机视觉服务（抠图 + 照片质检）
 
-前提：先启动 `matting-service`（`127.0.0.1:5001`），再启动后端 `3000`；需要一个 C 端用户令牌（可用 2.1 登录返回的 `token`）。
+前提：先启动 `matting-service`（`127.0.0.1:5001`），再启动后端 `3000`；需要一个 C 端用户令牌（可用 2.1 登录返回的 `token`）。抠图与质检都由同一个本机 Python 服务提供。
 
 ```powershell
 $base = 'http://127.0.0.1:3000'
@@ -193,18 +193,42 @@ $resp = curl.exe -s -X POST "$base/api/ai/matte" -H "Authorization: Bearer $toke
 $json = $resp | ConvertFrom-Json
 $json.code; $json.data.engine; $json.data.imageBase64.Length
 
-# 3) 停掉 matting-service 后重试：预期 code=60010（降级提示），健康检查 available=false
+# 3) 照片质检：上传人像，返回人数、清晰度、亮度/曝光等指标
+$q = curl.exe -s -X POST "$base/api/ai/quality" -H "Authorization: Bearer $token" -F "file=@..\..\miniprogram\assets\human-face\facefemale.jpg"
+($q | ConvertFrom-Json).data | ConvertTo-Json -Depth 4
+
+# 4) 停掉 matting-service 后重试：抠图预期 code=60010（降级提示），质检预期 code=60020；健康检查 available=false、qualityReady=false
 ```
 
 | 场景 | 期望 |
 | --- | --- |
-| 服务在线 + 合法人像 | HTTP 200，`code=0`，返回可解码的 PNG Base64，引擎标识 `u2net_human_seg` |
+| 服务在线 + 合法人像（抠图） | HTTP 200，`code=0`，返回可解码的 PNG Base64，引擎标识 `u2net_human_seg` |
 | 未带令牌 | 鉴权失败（未登录），不调用上游 |
 | 空文件 / 非图片 / 超大文件 | `code=60001`（文件不合法） |
+| 服务在线 + 单人清晰照片（质检） | HTTP 200，`code=0`，`faceCount=1`、`multiFace=false`、`sharpness=clear`、`exposure=normal`、`passed=true` |
+| 双人 / 模糊 / 偏暗 / 过曝 / 无人脸（质检） | `faceCount=2` 或 `passed=false`，`issues` 列出 `MULTI_FACE` / `BLURRY` / `TOO_DARK` / `TOO_BRIGHT` / `NO_FACE` 等 |
 | 抠图服务未启动 / 超时 / 断连 | `code=60010` / `60013` / `60011`，不写库、不写 OSS |
+| 质检服务未启动 / 超时 / 断连 / 结果非法 | `code=60020` / `60023` / `60020` / `60021`，不写库、不写 OSS |
 | 抠图服务直连检查 | `Invoke-RestMethod http://127.0.0.1:5001/health` 返回 `status=ok`、`engine=u2net_human_seg` |
 
-> 自动化对应测试类：`MatteApiTest`（5 项，内置假上游，不依赖真实 `matting-service`）。
+> 自动化对应测试类：`MatteApiTest`（8 项，内置假上游，不依赖真实 `matting-service`）。
+
+### 2.3 云端生成（需真实 Qwen 与私有 OSS 配置）
+
+> 此节会真实调用 `qwen-image-3.0-pro` 并写入私有桶 `ai-photo-shot`，会产生模型调用费用；只在本机调试环境执行。
+
+启动后端前注入 `OSS_ENDPOINT`、`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET`、`LLM_BASE_URL`、`LLM_API_KEY`；默认私有桶 `ai-photo-shot`，Qwen 模型 `qwen-image-3.0-pro`，并发 4、队列 20。
+
+1. 登录后调 `PUT /api/user/auth/privacy` 传 `{"cloudAllowed":1}`，或在“我的-隐私看板”打开云端生成总开关；
+2. 用 multipart 调 `POST /api/cloud/tasks`：`file` 传图，`capability=GEN_BACKGROUND`，`prompt=换成纯色摄影棚背景，人物保持不变`，`authorized=true`；缺少 `authorized=true` 或未开总开关返回 `50002`；
+3. 轮询 `GET /api/cloud/tasks/{taskNo}`，状态 `0` 排队、`1` 处理中、`2` 成功、`3` 失败、`4` 已取消；成功后返回短期签名 `resultUrl` 与 `resultExpiresAt`；
+4. 完成后查 `app_cloud_task`（`input_object_key=NULL`、`input_deleted=1`、`result_object_key` 非空、`result_expires_at` 约 30 天后）与 `app_deletion_audit`（存在 `INPUT` 删除记录）；
+5. 将 `result_expires_at` 改到过去后调用清理服务或等待定时任务（默认启动 60 秒后、之后每小时），结果应被删除并新增 `RESULT` 审计；
+6. 任务失败或取消时核对额度已退回、私有桶不残留原图、后台不显示可用的 `resultUrl`。
+
+> 已执行一次真实单张联调并成功：`qwen-image-3.0-pro` 输出 1760×2352 PNG（约 3.8 MB）并转存私有桶 `ai-photo-shot`；签名下载 HTTP 200；原图任务结束即删并写 `INPUT` 审计；`result_expires_at` 为 30 天后；额度扣减 1 次、无重试。未实际等待 30 天验证到期物理删除，该逻辑由 `CloudApiTest` 覆盖。
+
+> 自动化对应测试类：`CloudApiTest`（10 项，内置假 Qwen 服务与内存私有存储，不会产生真实费用）。
 
 ## 三、接口一览
 
@@ -234,7 +258,12 @@ $json.code; $json.data.engine; $json.data.imageBase64.Length
 | POST | `/api/user/auth/logout` | 退出登录（JWT 无状态，端上删令牌即可） |
 | POST | `/api/ai/plan` | 自然语言 → 步骤计划（统一响应、10 次/分钟限流、无模型 Key 时规则降级，已接入小程序编辑器） |
 | POST | `/api/ai/matte` | 本机抠图代理，multipart `file`，返回 Base64 PNG |
-| GET | `/api/ai/matte/health` | 本机抠图服务可用性 |
+| POST | `/api/ai/quality` | 本机照片质检代理，multipart `file`，返回人数、多人脸、清晰度、亮度/曝光与 `passed` |
+| GET | `/api/ai/matte/health` | 本机视觉服务可用性（含质检就绪字段） |
+| POST | `/api/cloud/tasks` | 提交云端生成任务（隐私总开关 + 本次 `authorized=true`） |
+| GET | `/api/cloud/tasks/{taskNo}` | 查询本人任务与签名结果 URL |
+| GET | `/api/cloud/tasks?limit=20` | 本人云端生成记录 |
+| POST | `/api/cloud/tasks/{taskNo}/cancel` | 取消本人任务并回滚额度 |
 
 ### 3.3 管理端接口（需管理员令牌）
 
@@ -334,8 +363,11 @@ $json.code; $json.data.engine; $json.data.imageBase64.Length
 | 后台 | `30007` | 必须先改密 | 首登/被重置后直接调管理接口 |
 | 额度 | `40001` | 额度不足 | 扣减后余额为负 |
 | 额度 | `40002` | 幂等冲突 | 业务号重复（预留） |
-| 云增强 | `50001` | 任务排队中 | 预留 |
-| 云增强 | `50002` | 未授权云端 | 预留 |
+| 云端生成 | `50001` | 任务忙 | 单用户活动任务超过 2 个或队列已满 |
+| 云端生成 | `50002` | 未授权云端 | 未开总开关或本次 `authorized=false` |
+| 云端生成 | `50003` | 云端生成未配置 | 缺 Qwen Key / 私有 OSS 凭证 |
+| 云端生成 | `50004` / `50005` | 任务不存在或越权 / 状态不可取消 | 用他人令牌查任务 / 取消已结束任务 |
+| 云端生成 | `50006` | 生成失败 | 上游失败或结果非法（额度已退回） |
 
 ---
 
@@ -398,7 +430,7 @@ $json.code; $json.data.engine; $json.data.imageBase64.Length
 
 ```powershell
 cd G:\system_computer\dangd\Documents\aaatestcodex\aAiPhotoShot\backend\demo
-mvn test          # 68 个用例，14 个测试类
+mvn test          # 91 个用例，15 个测试类
 ```
 
 | 测试类 | 用例数 | 覆盖内容 |
@@ -411,10 +443,11 @@ mvn test          # 68 个用例，14 个测试类
 | `AdminMemberPlanApiTest` | 2 | 会员规格 CRUD 与上下架 |
 | `AdminOrderRefundApiTest` | 4 | 订单人工补发、退款审批与权益回滚 |
 | `PaymentApiTest` | 1 | 下单、mock 支付结算、查单/关闭、mock 退款幂等 |
-| `PlanApiTest` | 7 | 登录要求、规则映射虚化 / 风格 / 贴纸 / 证件照、云端确认、模糊与违规追问、参数校验、10 次/分钟限流 |
-| `PlanLlmApiTest` | 2 | 本地 OpenAI 兼容桩验证请求协议、LLM 来源与合法步骤、非法能力输出降级规则模式 |
-| `PlanValidatorTest` | 11 | AI 计划步骤校验与规则解析 |
-| `MatteApiTest` | 5 | 抠图成功、鉴权与参数校验、超大文件、上游失败/超时/断连、健康检查、OSS 与协议表不落库断言 |
+| `PlanApiTest` | 11 | 登录要求、规则映射虚化 / 风格 / 贴纸 / 证件照、云端确认、模糊与违规追问、参数校验、10 次/分钟限流 |
+| `PlanLlmApiTest` | 6 | 本地 OpenAI 兼容桩验证请求协议、LLM 来源与合法步骤、非法能力输出降级规则模式 |
+| `PlanValidatorTest` | 13 | AI 计划步骤校验与规则解析 |
+| `MatteApiTest` | 8 | 抠图成功、质检成功与指标校验、鉴权与参数校验、超大文件、上游失败/超时/断连/非法 JSON、健康检查、OSS 与协议表不落库断言 |
+| `CloudApiTest` | 10 | 逐次授权与隐私开关、结果私有转存与签名 URL、原图即删与删除审计、429 重试、失败退额、处理中取消、30 天清理、越权与非法输入 |
 | `ComplianceSchemaTest` | 4 | 无图片/人脸表、手机号只存哈希与掩码、密码 BCrypt、验证码哈希、JWT 不含明文手机号 |
 | `DemoApplicationTests` | 1 | Spring 上下文加载 |
 
@@ -538,18 +571,18 @@ UPDATE photoshot.sys_admin SET must_change_password = 0 WHERE username = 'ops';
 
 以下内容**本版未实现或不完整**，对应接口返回 404 或仅界面演示，属正常：
 
-- 云增强任务提交 / 回传 / 即时删除 / 删除审计写接口（仅 `app_cloud_task` / `app_deletion_audit` 表与管理端只读列表）；
+- 云端生成已完成一次真实单张联调；后续真实上游回归仍需按 2.3 手工执行，30 天到期后的真实等待清理未执行；自动化仍用本地假 Qwen 服务与内存存储；
 - 真实微信支付回调验签、真实退款 API（默认 mock 通道，`WXPAY_ENABLED=false`）；
-- 真实 LLM Key 联调（`llm.model` / `llm.api-key` 为空时 `/api/ai/plan` 走规则解析；自动化测试已用本地 OpenAI 兼容桩覆盖 LLM 来源与非法输出降级）；
+- 真实 LLM 文本模型 Key 联调（`llm.model` / `llm.api-key` 为空时 `/api/ai/plan` 走规则解析；自动化测试已用本地 OpenAI 兼容桩覆盖 LLM 来源与非法输出降级）；
 - 管理后台云任务重试 / 取消 / 批量重试、CSV 与账单导出、批量操作、主题素材包 / 模型包编辑；
-- 小程序人脸检测 / 质检真实模型、云端生成步骤执行；
+- 人脸身份比对 / 活体检测（本需求明确不做；小程序相机质检已接本机 Python 服务）；
 - 证件照规格、模型包、日报统计暂无对外管理接口（`app_id_spec` / `app_model_package` / `app_daily_stat`）。
 
-已真实可测（不要误判为未实现）：模板 / 贴纸 CRUD 与上下架、OSS 上传留痕、公开 manifest、用户封禁 / 解封与额度调整、会员规格 CRUD、订单人工补发、退款审批（联动 mock 退款）、本机抠图代理。
+已真实可测（不要误判为未实现）：模板 / 贴纸 CRUD 与上下架、OSS 上传留痕、公开 manifest、用户封禁 / 解封与额度调整、会员规格 CRUD、订单人工补发、退款审批（联动 mock 退款）、本机抠图代理，以及配置就绪后的云端生成提交 / 查询 / 取消 / 删除审计。
 
 另外：
 
-- 本机抠图服务未启动时，`/api/ai/matte` 返回业务码 `60010`（HTTP 200），这是预期降级，不是 500；
+- 本机视觉服务未启动时，`/api/ai/matte` 返回业务码 `60010`、`/api/ai/quality` 返回 `60020`（HTTP 200），这是预期降级，不是 500；
 - `app.mail.dev-mode=true` / `app.sms.dev-mode=true` 仅用于开发与测试，验证码固定 `888888` 并随响应回传；
 - JWT 密钥、手机号哈希密钥、数据库密码、SMTP 授权码与 OSS 凭证不得直接用于部署，需改为环境变量注入；
 - 管理后台默认只允许 `http://localhost:5173` 跨域（`app.cors.allowed-origins`）。

@@ -1,14 +1,35 @@
+<page-meta page-style="overflow: hidden;" />
+
 <view class="page page--flat id">
-  <!-- 预览区 -->
-  <view class="stage-wrap">
-    <canvas id="stage" type="2d" class="stage"></canvas>
-    <view class="stage__badge tag tag--ink">{{activeSpec.name}} · {{activeBackdrop.name}}</view>
-    <view class="stage__matte">
-      <text class="tag {{matteState === 'service' ? 'tag--ink' : matteState === 'fallback' ? 'tag--tan' : ''}}">{{matteLabel}}</text>
+  <!-- 预览区：固定在页面顶部，不随下方设置区滚动 -->
+  <view class="id-stage">
+    <view class="stage-wrap" style="width: {{canvasW}}rpx; height: {{canvasH}}rpx;">
+      <canvas id="stage" type="2d" class="stage" style="width: {{canvasW}}rpx; height: {{canvasH}}rpx;"></canvas>
+      <view class="stage__badge tag tag--ink">{{activeSpec.name}} · {{activeBackdrop.name}}</view>
+      <view class="stage__matte">
+        <text class="tag {{matteState === 'service' ? 'tag--ink' : matteState === 'fallback' ? 'tag--tan' : ''}}">{{matteLabel}}</text>
+      </view>
+      <view class="stage__loading" wx:if="{{!ready && poseState === 'ready'}}">画布准备中…</view>
+      <view class="stage__pose" wx:if="{{poseState === 'ready' && poseCorrected}}">已自动转为正面照</view>
+
+      <view class="pose-overlay" wx:if="{{poseState !== 'ready'}}">
+        <view class="pose-box">
+          <view class="pose-spinner" wx:if="{{poseState === 'checking' || poseState === 'correcting'}}"></view>
+          <view class="pose-title">{{poseMessage}}</view>
+          <view class="pose-detail" wx:if="{{poseDetail}}">{{poseDetail}}</view>
+          <view class="pose-error" wx:if="{{poseState === 'error'}}">{{poseError}}</view>
+          <view class="pose-actions" wx:if="{{poseState === 'error'}}">
+            <view class="btn btn--primary btn--sm" wx:if="{{poseRetryMode === 'detect'}}" bindtap="retryPortraitCheck">重新检测</view>
+            <view class="btn btn--primary btn--sm" wx:if="{{poseRetryMode === 'cloud'}}" bindtap="retryPortraitCorrect">重试云端转正</view>
+            <view class="btn btn--ghost btn--sm" bindtap="goRetake">返回重拍</view>
+          </view>
+        </view>
+      </view>
     </view>
-    <view class="stage__loading" wx:if="{{!ready}}">画布准备中…</view>
   </view>
 
+  <scroll-view class="id-scroll" scroll-y enhanced bounces="{{false}}" show-scrollbar="{{false}}">
+    <view class="id-scroll__inner">
   <view class="notice notice--cream" style="margin-top: 20rpx">
     <text>{{matteState === 'service' ? '真实抠图' : matteState === 'loading' ? '处理中' : '近似抠图'}}</text>
     <text class="grow">{{matteHint}}</text>
@@ -94,7 +115,7 @@
       <text class="slider__label">缩放</text>
       <slider
         class="grow"
-        min="0.8"
+        min="1"
         max="1.35"
         step="0.01"
         value="{{zoom}}"
@@ -133,6 +154,9 @@
       </view>
     </view>
   </view>
+
+    </view>
+  </scroll-view>
 
   <!-- 底部操作栏 -->
   <view class="bar-fixed">

@@ -5,3 +5,5 @@ pillow==13.0.0
 rembg==2.0.91
 onnxruntime==1.32.0
 PyMatting==1.1.16
+numpy==2.4.6
+opencv-python-headless==4.11.0.86

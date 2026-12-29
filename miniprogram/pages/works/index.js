@@ -1,5 +1,14 @@
 const app = getApp()
 const store = require('../../utils/store')
+const request = require('../../utils/request')
+
+const CAPABILITY_LABEL = {
+  GEN_BACKGROUND: '换背景',
+  TRY_ON: '试衣',
+  STYLE_TRANSFER: '风格化',
+  SUPER_RES: '超分',
+  IMAGE_EDIT: '编辑'
+}
 
 Page({
   data: {
@@ -11,7 +20,12 @@ Page({
     storage: { size: '0 KB', keys: 0 },
     cache: { models: '32.6 MB', templates: '18.4 MB', temp: 0 },
     detail: null,
-    showDetail: false
+    showDetail: false,
+    cloudTasks: [],
+    cloudLoading: false,
+    cloudLoaded: false,
+    cloudDetail: null,
+    showCloudDetail: false
   },
 
   onShow() {
@@ -20,6 +34,7 @@ Page({
     }
     app.refreshGlobal()
     this.refresh()
+    this.loadCloudTasks()
   },
 
   refresh() {
@@ -135,5 +150,87 @@ Page({
     wx.switchTab({ url: '/pages/camera/index' })
   },
 
-  noop() {}
+  noop() {},
+
+  /* ---------------- 云端生成记录（私有 OSS，保留 30 天） ---------------- */
+  loadCloudTasks() {
+    if (!request.getToken()) {
+      this.setData({ cloudTasks: [], cloudLoading: false, cloudLoaded: true })
+      return
+    }
+    this.setData({ cloudLoading: true })
+    request
+      .listCloudTasks(20)
+      .then((list) => {
+        const tasks = (Array.isArray(list) ? list : []).map((item) => this.mapCloudTask(item))
+        this.setData({ cloudTasks: tasks, cloudLoading: false, cloudLoaded: true })
+      })
+      .catch((err) => {
+        this.setData({ cloudLoading: false, cloudLoaded: true })
+        if (err && (err.code === 20001 || err.code === 20002)) {
+          this.setData({ cloudTasks: [] })
+          return
+        }
+        wx.showToast({ title: (err && err.message) || '云端记录加载失败', icon: 'none' })
+      })
+  },
+
+  mapCloudTask(item) {
+    const status = Number(item.status) || 0
+    const success = status === 2 && item.resultAvailable
+    return Object.assign({}, item, {
+      capabilityLabel: CAPABILITY_LABEL[item.capability] || item.capability || '云端生成',
+      statusText: item.statusText || ({ 0: '排队中', 1: '生成中', 2: '已完成', 3: '失败', 4: '已取消' }[status] || '处理中'),
+      statusClass: success ? 'tag--ink' : status === 0 || status === 1 ? '' : 'tag--tan',
+      badge: success ? '已生成' : status === 2 ? '结果已清理' : item.statusText || '处理中',
+      createdAtText: String(item.createdAt || '').replace('T', ' ').slice(0, 16)
+    })
+  },
+
+  openCloudTask(e) {
+    const taskNo = e.currentTarget.dataset.no
+    if (!taskNo) return
+    wx.showLoading({ title: '读取中' })
+    request
+      .getCloudTask(taskNo)
+      .then((task) => {
+        wx.hideLoading()
+        this.setData({ cloudDetail: this.mapCloudTask(task), showCloudDetail: true })
+      })
+      .catch((err) => {
+        wx.hideLoading()
+        wx.showToast({ title: (err && err.message) || '任务读取失败', icon: 'none' })
+      })
+  },
+
+  closeCloudDetail() {
+    this.setData({ showCloudDetail: false })
+  },
+
+  saveCloudTaskResult() {
+    const taskNo = this.data.cloudDetail && this.data.cloudDetail.taskNo
+    if (!taskNo) {
+      wx.showToast({ title: '结果不可用或已过期', icon: 'none' })
+      return
+    }
+    wx.showLoading({ title: '下载结果中' })
+    request
+      .downloadCloudResult(taskNo)
+      .then((filePath) => {
+        wx.hideLoading()
+        wx.saveImageToPhotosAlbum({
+          filePath,
+          success: () => wx.showToast({ title: '已保存到相册', icon: 'success' }),
+          fail: () => wx.showToast({ title: '保存失败，请检查相册权限', icon: 'none' })
+        })
+      })
+      .catch((err) => {
+        wx.hideLoading()
+        const message = (err && err.message) || '下载失败，请稍后重试'
+        console.error('cloud result download failed:', message)
+        wx.showModal({ title: '下载失败', content: message, showCancel: false })
+      })
+  },
+
+  /* ---------------- 云端生成记录（私有 OSS，保留 30 天） ---------------- */
 })

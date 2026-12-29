@@ -23,6 +23,7 @@ public class AppProperties {
     private Cors cors = new Cors();
     private Oss oss = new Oss();
     private Matting matting = new Matting();
+    private Cloud cloud = new Cloud();
 
     @Data
     public static class Jwt {
@@ -172,5 +173,48 @@ public class AppProperties {
         private int healthTimeoutMs = 1500;
         private int maxConcurrent = 2;
         private String engine = "u2net_human_seg";
+    }
+
+    /**
+     * 云端生成（Qwen-Image-Edit）。原图与结果统一进入私有 OSS 桶：
+     * 原图在任务结束后立即删除并写删除审计；结果保留 retention-days 天后自动清理。
+     */
+    @Data
+    public static class Cloud {
+        private boolean enabled = true;
+        private String endpoint;
+        private String accessKeyId;
+        private String accessKeySecret;
+        private String privateBucket = "ai-photo-shot";
+        private String inputPrefix = "cloud/input";
+        private String resultPrefix = "cloud/result";
+        private int resultRetentionDays = 30;
+        private int maxConcurrent = 4;
+        private int queueCapacity = 20;
+        private int maxActivePerUser = 2;
+        private long maxFileBytes = 10L * 1024 * 1024;
+        private long maxResultBytes = 20L * 1024 * 1024;
+        private int qwenUrlExpireSeconds = 600;
+        private int resultUrlExpireSeconds = 3600;
+        private int maxRetries = 2;
+        private long retryBackoffMs = 800;
+        private long requestTimeoutMs = 180000;
+        private long connectTimeoutMs = 10000;
+        private long downloadTimeoutMs = 60000;
+        private long cleanupIntervalMs = 3600000;
+        private long cleanupInitialDelayMs = 60000;
+        private int staleTaskMinutes = 120;
+        private Qwen qwen = new Qwen();
+
+        @Data
+        public static class Qwen {
+            /** 完整接口地址；留空时自动从 llm.base-url 的工作空间地址推导 DashScope 路径 */
+            private String apiUrl;
+            /** 留空时复用 llm.api-key */
+            private String apiKey;
+            private String model = "qwen-image-3.0-pro";
+            /** 留空则由模型决定输出尺寸 */
+            private String size = "";
+        }
     }
 }

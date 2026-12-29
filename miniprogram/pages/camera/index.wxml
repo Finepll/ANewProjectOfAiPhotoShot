@@ -67,18 +67,18 @@
   <view class="mask" wx:if="{{showSheet}}" catchtap="retake">
     <view class="sheet" catchtap="noop">
       <view class="sheet__head">
-        <text class="sheet__title">端侧质检</text>
-        <text class="tiny">{{checking ? '检测中…' : (checkPass ? '质检通过' : '建议重拍')}}</text>
+        <text class="sheet__title">照片质检</text>
+        <text class="tiny">{{checking ? '检测中…' : qualityError ? '服务不可用' : (checkPass ? '质检通过' : '建议重拍')}}</text>
       </view>
 
       <scroll-view class="sheet__body" scroll-y enhanced show-scrollbar="{{false}}">
         <view class="shot">
           <image wx:if="{{shotPath}}" class="shot__img" src="{{shotPath}}" mode="aspectFill"></image>
           <view class="shot__badge" wx:if="{{!checking}}">
-            <text class="{{checkPass ? 'shot__badge--ok' : 'shot__badge--warn'}}">
-              {{checkPass ? '质检通过' : '建议重拍'}}
+            <text class="{{checkPass && !qualityError ? 'shot__badge--ok' : 'shot__badge--warn'}}">
+              {{qualityError ? '未检测' : checkPass ? '质检通过' : '建议重拍'}}
             </text>
-            <text class="tiny">{{checkScore}} 分</text>
+            <text class="tiny" wx:if="{{!qualityError}}">{{checkScore}} 分</text>
           </view>
         </view>
 
@@ -90,20 +90,28 @@
               <view class="tiny">{{item.hint || item.desc}}</view>
             </view>
             <text class="check__state">
-              {{item.state === 'pass' ? '通过' : item.state === 'fail' ? '不通过' : '检测中'}}
+              {{item.state === 'pass' ? '通过' : item.state === 'fail' ? '不通过' : item.state === 'error' ? '未检测' : '检测中'}}
             </text>
           </view>
         </view>
 
-        <view class="notice notice--cream" wx:if="{{!checking}}">
+        <view class="notice notice--cream" wx:if="{{!checking && !qualityError}}">
           <text>说明</text>
-          <text class="grow">分辨率与亮度为本机实测；人脸数量检测由端侧 SDK 输出，演示环境为模拟结果。</text>
+          <text class="grow">分辨率在本机读取，曝光、清晰度与人脸由局域网内电脑的 Python 服务实测；照片不上云、不落库。</text>
+        </view>
+
+        <view class="notice notice--error" wx:if="{{!checking && qualityError}}">
+          <view class="grow">
+            <view class="quality-error__title">本机质检未完成</view>
+            <view class="tiny">{{qualityError}}</view>
+          </view>
+          <view class="quality-retry" bindtap="retryQuality">重新检测</view>
         </view>
       </scroll-view>
 
       <view class="sheet__actions">
         <view class="btn btn--ghost grow" bindtap="retake">重拍 / 换一张</view>
-        <view class="btn btn--primary grow" bindtap="usePhoto">
+        <view class="btn btn--primary grow {{checking ? 'btn--disabled' : ''}}" bindtap="usePhoto">
           {{checkPass ? '使用这张' : '仍要使用'}}
         </view>
       </view>

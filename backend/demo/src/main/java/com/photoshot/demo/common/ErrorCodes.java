@@ -55,6 +55,10 @@ public final class ErrorCodes {
     /* 云增强（F-CLD-01） */
     public static final int CLOUD_TASK_BUSY = 50001;
     public static final int CLOUD_NOT_AUTHORIZED = 50002;
+    public static final int CLOUD_NOT_CONFIGURED = 50003;
+    public static final int CLOUD_TASK_NOT_FOUND = 50004;
+    public static final int CLOUD_TASK_STATE_INVALID = 50005;
+    public static final int CLOUD_GENERATION_FAILED = 50006;
 
     /* 文件与 OSS 留痕 */
     public static final int FILE_INVALID = 60001;
@@ -66,6 +70,12 @@ public final class ErrorCodes {
     public static final int MATTE_FAILED = 60011;
     public static final int MATTE_SERVICE_BUSY = 60012;
     public static final int MATTE_TIMEOUT = 60013;
+
+    /* 本地照片质检代理 */
+    public static final int QUALITY_SERVICE_UNAVAILABLE = 60020;
+    public static final int QUALITY_FAILED = 60021;
+    public static final int QUALITY_SERVICE_BUSY = 60022;
+    public static final int QUALITY_TIMEOUT = 60023;
 
     private ErrorCodes() {
     }

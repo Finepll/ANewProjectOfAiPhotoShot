@@ -8,6 +8,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -21,25 +23,36 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
 
 /**
- * 将照片转发给电脑本机的 matting-service，并把透明 PNG 以 Base64 返回小程序。
+ * 将照片转发给电脑本机的 matting-service，不写数据库、不写 OSS。
  *
  * 隐私边界：图片只在 Spring Boot 内存与本地 Python 服务内存中处理，
- * 既不写数据库，也不写入 OSS，也不打印图片内容。
+ * 抠图结果以 Base64 返回，质检结果只返回数值结论，二者都不打印图片内容。
  */
 @Slf4j
 @Service
 public class MatteService {
 
+    private static final Set<String> QUALITY_SHARPNESS = Set.of("clear", "slightly_blurry", "blurry");
+    private static final Set<String> QUALITY_EXPOSURE = Set.of("normal", "dark", "bright");
+    private static final Set<String> QUALITY_POSES = Set.of("frontal", "tilted", "turned", "unknown");
+    private static final Set<String> QUALITY_ISSUES = Set.of(
+            "NO_FACE", "MULTI_FACE", "NOT_FRONTAL", "TOO_DARK", "TOO_BRIGHT",
+            "SLIGHTLY_BLURRY", "BLURRY");
+    private static final long QUALITY_MAX_RESPONSE_BYTES = 256L * 1024;
+
     private final AppProperties properties;
+    private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
     private final Semaphore permits;
 
-    public MatteService(AppProperties properties) {
+    public MatteService(AppProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
+        this.objectMapper = objectMapper;
         AppProperties.Matting config = properties.getMatting();
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(timeout(config.getConnectTimeoutMs())))
@@ -55,82 +68,125 @@ public class MatteService {
 
     public MatteResult matte(MultipartFile file) {
         AppProperties.Matting config = properties.getMatting();
-        ValidatedImage input = readAndValidate(file, config);
+        ValidatedImage input = readAndValidate(file, config, LocalOperation.MATTE.emptySubject());
+        ServiceReply reply = sendLocal(LocalOperation.MATTE, input, config);
+        if (reply.statusCode() != 200) {
+            log.warn("本机抠图服务返回异常状态: status={}", reply.statusCode());
+            throw BizException.of(ErrorCodes.MATTE_FAILED, "抠图服务未能处理这张照片");
+        }
+        String contentType = reply.contentType();
+        if (!contentType.toLowerCase(Locale.ROOT).startsWith("image/png")) {
+            log.warn("本机抠图服务返回了非 PNG 结果: contentType={}", contentType);
+            throw BizException.of(ErrorCodes.MATTE_FAILED, "抠图结果格式异常");
+        }
+        Dimensions dimensions = parsePng(reply.body());
+        String engine = StringUtils.hasText(reply.mattingEngine())
+                ? reply.mattingEngine()
+                : config.getEngine();
+        return new MatteResult(
+                Base64.getEncoder().encodeToString(reply.body()),
+                "image/png",
+                engine,
+                dimensions.width(),
+                dimensions.height(),
+                reply.body().length
+        );
+    }
 
+    public PhotoQualityResult quality(MultipartFile file) {
+        AppProperties.Matting config = properties.getMatting();
+        ValidatedImage input = readAndValidate(file, config, LocalOperation.QUALITY.emptySubject());
+        ServiceReply reply = sendLocal(LocalOperation.QUALITY, input, config);
+        if (reply.statusCode() != 200) {
+            log.warn("本机质检服务返回异常状态: status={}", reply.statusCode());
+            throw BizException.of(ErrorCodes.QUALITY_FAILED, "质检服务未能处理这张照片");
+        }
+        if (!reply.contentType().toLowerCase(Locale.ROOT).startsWith("application/json")) {
+            log.warn("本机质检服务返回了非 JSON 结果: contentType={}", reply.contentType());
+            throw BizException.of(ErrorCodes.QUALITY_FAILED, "质检结果格式异常");
+        }
+        PhotoQualityResult result = parseQuality(reply.body());
+        validateQuality(result);
+        return result;
+    }
+
+    public MatteHealth health() {
+        AppProperties.Matting config = properties.getMatting();
+        try {
+            HttpRequest request = HttpRequest.newBuilder(serviceUri("/health", config, LocalOperation.MATTE))
+                    .timeout(Duration.ofMillis(timeout(config.getHealthTimeoutMs())))
+                    .GET()
+                    .build();
+            HttpResponse<String> response = httpClient.send(
+                    request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() != 200 || !StringUtils.hasText(response.body())) {
+                return downHealth(config);
+            }
+            JsonNode body = objectMapper.readTree(response.body());
+            boolean available = "ok".equals(body.path("status").asText());
+            if (!available) {
+                return downHealth(config);
+            }
+            return new MatteHealth(
+                    true,
+                    config.getEngine(),
+                    "up",
+                    body.path("qualityReady").asBoolean(false),
+                    body.path("qualityEngine").asText("")
+            );
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return downHealth(config);
+        } catch (Exception exception) {
+            log.debug("本机视觉服务健康检查失败: {}", exception.getClass().getSimpleName());
+            return downHealth(config);
+        }
+    }
+
+    private ServiceReply sendLocal(
+            LocalOperation operation,
+            ValidatedImage input,
+            AppProperties.Matting config) {
         if (!permits.tryAcquire()) {
-            throw BizException.of(ErrorCodes.MATTE_SERVICE_BUSY, "本机抠图服务繁忙，请稍后重试");
+            throw BizException.of(operation.busyCode(), operation.busyMessage());
         }
         try {
             MultipartBody multipart = buildMultipart(input.bytes(), input.kind());
-            HttpRequest request = HttpRequest.newBuilder(serviceUri("/matte", config))
+            HttpRequest request = HttpRequest.newBuilder(serviceUri(operation.path(), config, operation))
                     .timeout(Duration.ofMillis(timeout(config.getRequestTimeoutMs())))
-                    .header("Accept", "image/png")
+                    .header("Accept", operation.accept())
                     .header("Content-Type", "multipart/form-data; boundary=" + multipart.boundary())
                     .POST(HttpRequest.BodyPublishers.ofByteArray(multipart.bytes()))
                     .build();
 
             HttpResponse<InputStream> response = httpClient.send(
                     request, HttpResponse.BodyHandlers.ofInputStream());
-            byte[] png = readLimited(response.body(), config.getMaxResponseBytes());
-            if (response.statusCode() != 200) {
-                log.warn("本机抠图服务返回异常状态: status={}", response.statusCode());
-                throw BizException.of(ErrorCodes.MATTE_FAILED, "抠图服务未能处理这张照片");
-            }
+            long responseLimit = operation == LocalOperation.QUALITY
+                    ? Math.min(config.getMaxResponseBytes(), QUALITY_MAX_RESPONSE_BYTES)
+                    : config.getMaxResponseBytes();
+            byte[] body = readLimited(response.body(), responseLimit, operation);
             String contentType = response.headers().firstValue("Content-Type").orElse("");
-            if (!contentType.toLowerCase(Locale.ROOT).startsWith("image/png")) {
-                log.warn("本机抠图服务返回了非 PNG 结果: contentType={}", contentType);
-                throw BizException.of(ErrorCodes.MATTE_FAILED, "抠图结果格式异常");
-            }
-            Dimensions dimensions = parsePng(png);
-            String engine = response.headers().firstValue("X-Matting-Engine")
-                    .filter(StringUtils::hasText)
-                    .orElse(config.getEngine());
-            return new MatteResult(
-                    Base64.getEncoder().encodeToString(png),
-                    "image/png",
-                    engine,
-                    dimensions.width(),
-                    dimensions.height(),
-                    png.length
-            );
+            String mattingEngine = response.headers().firstValue("X-Matting-Engine").orElse("");
+            return new ServiceReply(response.statusCode(), contentType, mattingEngine, body);
         } catch (HttpTimeoutException exception) {
-            throw BizException.of(ErrorCodes.MATTE_TIMEOUT, "本机抠图服务响应超时，请稍后重试");
+            throw BizException.of(operation.timeoutCode(), operation.timeoutMessage());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            throw BizException.of(ErrorCodes.MATTE_SERVICE_UNAVAILABLE, "本机抠图服务请求被中断");
+            throw BizException.of(operation.unavailableCode(), operation.interruptedMessage());
         } catch (IOException exception) {
-            log.warn("本机抠图服务不可达: {}", exception.getClass().getSimpleName());
-            throw BizException.of(ErrorCodes.MATTE_SERVICE_UNAVAILABLE, "本机抠图服务未启动或不可达");
+            log.warn("本机{}服务不可达: {}", operation.displayName(), exception.getClass().getSimpleName());
+            throw BizException.of(operation.unavailableCode(), operation.unavailableMessage());
         } finally {
             permits.release();
         }
     }
 
-    public MatteHealth health() {
-        AppProperties.Matting config = properties.getMatting();
-        try {
-            HttpRequest request = HttpRequest.newBuilder(serviceUri("/health", config))
-                    .timeout(Duration.ofMillis(timeout(config.getHealthTimeoutMs())))
-                    .GET()
-                    .build();
-            HttpResponse<String> response = httpClient.send(
-                    request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            boolean available = response.statusCode() == 200
-                    && response.body() != null
-                    && response.body().contains("\"status\":\"ok\"");
-            return new MatteHealth(available, config.getEngine(), available ? "up" : "down");
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            return new MatteHealth(false, config.getEngine(), "down");
-        } catch (Exception exception) {
-            log.debug("本机抠图服务健康检查失败: {}", exception.getClass().getSimpleName());
-            return new MatteHealth(false, config.getEngine(), "down");
-        }
-    }
-
-    private ValidatedImage readAndValidate(MultipartFile file, AppProperties.Matting config) {
+    private ValidatedImage readAndValidate(
+            MultipartFile file,
+            AppProperties.Matting config,
+            String emptyMessage) {
         if (file == null || file.isEmpty()) {
-            throw BizException.of(ErrorCodes.FILE_INVALID, "请选择要抠图的照片");
+            throw BizException.of(ErrorCodes.FILE_INVALID, emptyMessage);
         }
         if (file.getSize() > config.getMaxFileBytes()) {
             throw BizException.of(ErrorCodes.FILE_INVALID,
@@ -151,6 +207,52 @@ public class MatteService {
             throw BizException.of(ErrorCodes.FILE_INVALID, "仅支持 JPG、PNG、WebP 图片");
         }
         return new ValidatedImage(bytes, kind);
+    }
+
+    private PhotoQualityResult parseQuality(byte[] body) {
+        try {
+            return objectMapper.readValue(new String(body, StandardCharsets.UTF_8), PhotoQualityResult.class);
+        } catch (Exception exception) {
+            log.warn("本机质检服务返回了无法解析的结果: {}", exception.getClass().getSimpleName());
+            throw BizException.of(ErrorCodes.QUALITY_FAILED, "质检结果格式异常");
+        }
+    }
+
+    private void validateQuality(PhotoQualityResult result) {
+        boolean valid = result != null
+                && result.faceCount() >= 0
+                && result.faceCount() <= 100
+                && result.multiFace() == (result.faceCount() > 1)
+                && Double.isFinite(result.blurScore())
+                && result.blurScore() >= 0
+                && result.sharpness() != null
+                && QUALITY_SHARPNESS.contains(result.sharpness())
+                && Double.isFinite(result.brightness())
+                && result.brightness() >= 0
+                && result.brightness() <= 255
+                && result.exposure() != null
+                && QUALITY_EXPOSURE.contains(result.exposure())
+                && (result.pose() == null || QUALITY_POSES.contains(result.pose()))
+                && (result.frontal() == null || result.frontal() == "frontal".equals(result.pose()))
+                && (result.yaw() == null || (Double.isFinite(result.yaw()) && result.yaw() >= 0 && result.yaw() <= 1))
+                && (result.roll() == null || (Double.isFinite(result.roll()) && result.roll() >= 0 && result.roll() <= 90))
+                && (result.pitch() == null || (Double.isFinite(result.pitch())
+                        && result.pitch() >= -0.5 && result.pitch() <= 1.5))
+                && result.issues() != null
+                && result.issues().stream().allMatch(issue -> issue != null && QUALITY_ISSUES.contains(issue))
+                && result.passed() == result.issues().isEmpty()
+                && result.width() > 0
+                && result.width() <= 20000
+                && result.height() > 0
+                && result.height() <= 20000;
+        if (!valid) {
+            log.warn("本机质检服务返回了不合法的指标字段");
+            throw BizException.of(ErrorCodes.QUALITY_FAILED, "质检结果字段异常");
+        }
+    }
+
+    private MatteHealth downHealth(AppProperties.Matting config) {
+        return new MatteHealth(false, config.getEngine(), "down", false, "");
     }
 
     private ImageKind detectImageKind(byte[] bytes) {
@@ -180,7 +282,7 @@ public class MatteService {
     }
 
     private MultipartBody buildMultipart(byte[] original, ImageKind kind) {
-        String boundary = "----PhotoshotMatte" + UUID.randomUUID().toString().replace("-", "");
+        String boundary = "----PhotoshotVision" + UUID.randomUUID().toString().replace("-", "");
         ByteArrayOutputStream output = new ByteArrayOutputStream(original.length + 512);
         writeAscii(output, "--" + boundary + "\r\n");
         writeAscii(output, "Content-Disposition: form-data; name=\"file\"; filename=\"photo."
@@ -195,15 +297,15 @@ public class MatteService {
         output.writeBytes(text.getBytes(StandardCharsets.US_ASCII));
     }
 
-    private byte[] readLimited(InputStream stream, long limit) throws IOException {
+    private byte[] readLimited(InputStream stream, long limit, LocalOperation operation) throws IOException {
         try (InputStream input = stream) {
             int maxRead = (int) Math.min(Integer.MAX_VALUE - 8L, limit + 1);
             byte[] data = input.readNBytes(maxRead);
             if (data.length > limit) {
-                throw BizException.of(ErrorCodes.MATTE_FAILED, "抠图结果过大，请缩小照片后重试");
+                throw BizException.of(operation.failedCode(), operation.resultTooLargeMessage());
             }
             if (data.length == 0) {
-                throw BizException.of(ErrorCodes.MATTE_FAILED, "抠图服务返回了空结果");
+                throw BizException.of(operation.failedCode(), operation.emptyResultMessage());
             }
             return data;
         }
@@ -242,15 +344,21 @@ public class MatteService {
                 | (bytes[offset + 3] & 0xFF);
     }
 
-    private URI serviceUri(String path, AppProperties.Matting config) {
+    private URI serviceUri(String path, AppProperties.Matting config, LocalOperation operation) {
         String baseUrl = config.getBaseUrl();
         if (!StringUtils.hasText(baseUrl)) {
-            throw BizException.of(ErrorCodes.MATTE_SERVICE_UNAVAILABLE, "本机抠图服务地址未配置");
+            if (operation != null) {
+                throw BizException.of(operation.unavailableCode(), operation.addressMissingMessage());
+            }
+            return URI.create("http://127.0.0.1:5001/health");
         }
         try {
             return URI.create(baseUrl.trim().replaceAll("/+$", "") + path);
         } catch (IllegalArgumentException exception) {
-            throw BizException.of(ErrorCodes.MATTE_SERVICE_UNAVAILABLE, "本机抠图服务地址配置无效");
+            if (operation != null) {
+                throw BizException.of(operation.unavailableCode(), operation.addressInvalidMessage());
+            }
+            throw exception;
         }
     }
 
@@ -264,6 +372,101 @@ public class MatteService {
             return String.format(Locale.ROOT, "%.0fMB", megabytes);
         }
         return String.format(Locale.ROOT, "%.1fMB", megabytes);
+    }
+
+    private enum LocalOperation {
+        MATTE("/matte", "image/png", "抠图",
+                ErrorCodes.MATTE_SERVICE_UNAVAILABLE, ErrorCodes.MATTE_FAILED,
+                ErrorCodes.MATTE_SERVICE_BUSY, ErrorCodes.MATTE_TIMEOUT),
+        QUALITY("/quality", "application/json", "质检",
+                ErrorCodes.QUALITY_SERVICE_UNAVAILABLE, ErrorCodes.QUALITY_FAILED,
+                ErrorCodes.QUALITY_SERVICE_BUSY, ErrorCodes.QUALITY_TIMEOUT);
+
+        private final String path;
+        private final String accept;
+        private final String displayName;
+        private final int unavailableCode;
+        private final int failedCode;
+        private final int busyCode;
+        private final int timeoutCode;
+
+        LocalOperation(String path, String accept, String displayName,
+                       int unavailableCode, int failedCode, int busyCode, int timeoutCode) {
+            this.path = path;
+            this.accept = accept;
+            this.displayName = displayName;
+            this.unavailableCode = unavailableCode;
+            this.failedCode = failedCode;
+            this.busyCode = busyCode;
+            this.timeoutCode = timeoutCode;
+        }
+
+        String path() {
+            return path;
+        }
+
+        String accept() {
+            return accept;
+        }
+
+        String displayName() {
+            return displayName;
+        }
+
+        int unavailableCode() {
+            return unavailableCode;
+        }
+
+        int failedCode() {
+            return failedCode;
+        }
+
+        int busyCode() {
+            return busyCode;
+        }
+
+        int timeoutCode() {
+            return timeoutCode;
+        }
+
+        String emptySubject() {
+            return "请选择要" + displayName + "的照片";
+        }
+
+        String unavailableMessage() {
+            return "本机" + displayName + "服务未启动或不可达";
+        }
+
+        String interruptedMessage() {
+            return "本机" + displayName + "服务请求被中断";
+        }
+
+        String busyMessage() {
+            return "本机" + displayName + "服务繁忙，请稍后重试";
+        }
+
+        String timeoutMessage() {
+            return "本机" + displayName + "服务响应超时，请稍后重试";
+        }
+
+        String resultTooLargeMessage() {
+            return displayName + "结果过大，请缩小照片后重试";
+        }
+
+        String emptyResultMessage() {
+            return displayName + "服务返回了空结果";
+        }
+
+        String addressMissingMessage() {
+            return "本机" + displayName + "服务地址未配置";
+        }
+
+        String addressInvalidMessage() {
+            return "本机" + displayName + "服务地址配置无效";
+        }
+    }
+
+    private record ServiceReply(int statusCode, String contentType, String mattingEngine, byte[] body) {
     }
 
     private record ValidatedImage(byte[] bytes, ImageKind kind) {

@@ -81,6 +81,65 @@ class PlanApiTest extends ApiTestBase {
     }
 
     @Test
+    void plan_rule_mode_allows_full_body_bike_edit_via_image_edit() {
+        String token = loginAndGetToken(newPhone());
+
+        ApiResponse response = post("/api/ai/plan", token,
+                Map.of("text", "输入照片只有上半身，生成一张我骑自行车的全身照"));
+
+        assertThat(response.code()).isZero();
+        JsonNode data = response.data();
+        assertThat(data.path("source").asText()).isEqualTo("RULE");
+        assertThat(data.path("needsClarification").asBoolean()).isFalse();
+        assertThat(data.path("needsUserConfirm").asBoolean()).isTrue();
+        assertThat(capabilities(data.path("steps")))
+                .containsExactly("FACE_DETECT", "IMAGE_EDIT");
+        assertThat(data.path("estimatedCost").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void plan_rule_mode_maps_partial_clothing_change_to_image_edit() {
+        String token = loginAndGetToken(newPhone());
+
+        ApiResponse response = post("/api/ai/plan", token,
+                Map.of("text", "要骑着自行车的，衣服还是这套，下半身要波点裙"));
+
+        assertThat(response.code()).isZero();
+        JsonNode data = response.data();
+        assertThat(data.path("needsClarification").asBoolean()).isFalse();
+        assertThat(data.path("needsUserConfirm").asBoolean()).isTrue();
+        assertThat(capabilities(data.path("steps")))
+                .containsExactly("FACE_DETECT", "IMAGE_EDIT");
+    }
+
+    @Test
+    void plan_rule_mode_maps_clothing_recolor_and_colored_outline_to_image_edit() {
+        String token = loginAndGetToken(newPhone());
+
+        ApiResponse response = post("/api/ai/plan", token,
+                Map.of("text", "把红衣变成藏蓝色，加白金色描边"));
+
+        assertThat(response.code()).isZero();
+        JsonNode data = response.data();
+        assertThat(data.path("source").asText()).isEqualTo("RULE");
+        assertThat(data.path("needsClarification").asBoolean()).isFalse();
+        assertThat(data.path("needsUserConfirm").asBoolean()).isTrue();
+        assertThat(capabilities(data.path("steps"))).containsExactly("FACE_DETECT", "IMAGE_EDIT");
+        assertThat(data.path("estimatedCost").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void plan_rule_mode_rejects_harmful_content() {
+        String token = loginAndGetToken(newPhone());
+
+        ApiResponse harmful = post("/api/ai/plan", token, Map.of("text", "做成色情照片"));
+        assertThat(harmful.code()).isZero();
+        assertThat(harmful.data().path("needsClarification").asBoolean()).isTrue();
+        assertThat(harmful.data().path("clarifyQuestion").asText()).contains("无法生成");
+        assertThat(harmful.data().path("steps").size()).isZero();
+    }
+
+    @Test
     void plan_rule_mode_clarifies_vague_and_rejects_forbidden_requests() {
         String token = loginAndGetToken(newPhone());
 

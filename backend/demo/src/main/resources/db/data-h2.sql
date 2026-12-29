@@ -49,7 +49,7 @@ MERGE INTO app_member_plan (plan_code, plan_name, plan_type, price, origin_price
    '["每日 5 张免费额度","高清无水印导出","影棚模板全解锁","云增强 20 次/月"]', '按剩余天数折算 60%', '推荐', 1, 1, 1,
    CURRENT_TIMESTAMP, 'system', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('PL-HIGH', '超级会员', 1, 49.00, 99.00, 30, 80, 'HIGH', 4096,
-   '["每日 5 张免费额度","高清无水印导出","影楼全部背景模板","风格化主题包全解锁","优先生成队列"]', '按剩余天数折算 70%', '推荐', 1, 1, 1,
+   '["每日 30 次免费额度","高清无水印导出","影楼全部背景模板","风格化主题包全解锁","优先生成队列"]', '按剩余天数折算 70%', '推荐', 1, 1, 1,
    CURRENT_TIMESTAMP, 'system', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('PL-P10', '单次包 · 10 张', 2, 9.90, 19.90, 0, 10, 'STANDARD', 2400,
    '["10 张云增强额度","高清无水印导出"]', '不支持折算升级', '按次', 0, 1, 1,

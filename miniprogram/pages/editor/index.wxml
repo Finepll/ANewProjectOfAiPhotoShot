@@ -1,7 +1,30 @@
 <page-meta page-style="overflow: hidden;" />
 
 <view class="editor">
-  <!-- 整页固定一屏高度，内容在内部滚动 -->
+  <!-- 画布区：固定在页面顶部，不随下方控制区滚动 -->
+  <view class="editor__stage">
+    <view class="stage-wrap">
+      <canvas
+        id="stage"
+        type="2d"
+        class="stage"
+        catchtouchstart="onTouchStart"
+        catchtouchmove="onTouchMove"
+        catchtouchend="onTouchEnd"
+        catchtouchcancel="onTouchEnd"
+      ></canvas>
+      <view class="stage__matte" wx:if="{{ready}}">
+        <text class="tag {{matteState === 'service' ? 'tag--ink' : matteState === 'fallback' ? 'tag--tan' : ''}}">{{matteLabel}}</text>
+      </view>
+      <view class="stage__hint" wx:if="{{ready}}">
+        <text class="tag tag--ink">{{dragTarget === 'sticker' ? '拖动图像贴纸' : '拖动人像'}}</text>
+        <text class="tiny">双指缩放请用下方滑块</text>
+      </view>
+      <view class="stage__loading" wx:if="{{!ready}}">画布准备中…</view>
+    </view>
+  </view>
+
+  <!-- 控制区在剩余空间内滚动，画布保持不动 -->
   <scroll-view
     class="editor__scroll"
     scroll-y="{{!dragging}}"
@@ -10,27 +33,6 @@
     show-scrollbar="{{false}}"
   >
     <view class="editor__inner">
-      <!-- 画布区 -->
-      <view class="stage-wrap">
-        <canvas
-          id="stage"
-          type="2d"
-          class="stage"
-          catchtouchstart="onTouchStart"
-          catchtouchmove="onTouchMove"
-          catchtouchend="onTouchEnd"
-          catchtouchcancel="onTouchEnd"
-        ></canvas>
-        <view class="stage__matte" wx:if="{{ready}}">
-          <text class="tag {{matteState === 'service' ? 'tag--ink' : matteState === 'fallback' ? 'tag--tan' : ''}}">{{matteLabel}}</text>
-        </view>
-        <view class="stage__hint" wx:if="{{ready}}">
-          <text class="tag tag--ink">{{dragTarget === 'sticker' ? '拖动图像贴纸' : '拖动人像'}}</text>
-          <text class="tiny">双指缩放请用下方滑块</text>
-        </view>
-        <view class="stage__loading" wx:if="{{!ready}}">画布准备中…</view>
-      </view>
-
       <!-- 顶部快捷区 -->
       <view class="card">
         <view class="between">
@@ -63,7 +65,7 @@
         <view class="between">
           <view class="grow">
             <view class="section-title__main">AI 一句话编排</view>
-            <view class="tiny">描述想要的效果，由后端解析成本机可执行步骤</view>
+            <view class="tiny">描述想要的效果，拆解本机步骤与云端生成步骤</view>
           </view>
           <text class="tag tag--ink">去描述</text>
         </view>
@@ -271,7 +273,7 @@
       <view class="sheet__title plan-sheet__title">AI 编排</view>
       <text class="plan-close" catchtap="closePlanSheet">关闭</text>
     </view>
-    <view class="tiny">只发送这段文字给后端，照片不上传；未配置大模型时自动使用规则模式。</view>
+    <view class="tiny">先生成计划文字（不上传照片）；含云端步骤时，需在下方勾选本次授权后才会提交上传 1 张照片。</view>
 
     <textarea
       class="plan-input"
@@ -317,7 +319,37 @@
       <view class="notice plan-notice" wx:if="{{planHasCloud}}">
         <text>{{planCloudNotice}}</text>
       </view>
-      <view class="plan-actions" wx:if="{{!planNeedsClarification}}">
+      <view class="cloud-box" wx:if="{{planHasCloud}}">
+        <view class="cloud-box__head">
+          <text class="cloud-box__title">云端生成 · Qwen-Image-Edit</text>
+          <text class="tag {{cloudAllowed ? 'tag--ink' : 'tag--tan'}}">{{cloudAllowed ? '云端授权已开启' : '云端授权未开启'}}</text>
+        </view>
+        <view class="cloud-box__warn" wx:if="{{!cloudAllowed}}">
+          <text class="tiny grow">需先在“我的-隐私看板”开启云端生成总开关。</text>
+          <text class="tag tag--ink" bindtap="promptEnableCloud">去开启</text>
+        </view>
+        <view class="cloud-consent" bindtap="toggleCloudConsent">
+          <view class="cloud-check {{cloudConsent ? 'cloud-check--on' : ''}}">{{cloudConsent ? '✓' : ''}}</view>
+          <text class="cloud-consent__text">{{cloudAuthScope}}</text>
+        </view>
+        <view class="cloud-actions">
+          <view class="btn btn--primary grow {{cloudSubmitting || !cloudConsent || !cloudAllowed ? 'btn--disabled' : ''}}" bindtap="submitCloudGeneration">{{cloudSubmitting ? (cloudStatusText || '生成中…') : '授权并云端生成（1 次）'}}</view>
+          <view class="btn btn--ghost" wx:if="{{cloudSubmitting}}" bindtap="cancelCloudGeneration">取消</view>
+        </view>
+        <view class="plan-error" wx:if="{{cloudError}}">{{cloudError}}</view>
+        <view class="cloud-status" wx:if="{{cloudTaskNo}}">
+          <text class="tiny">{{cloudTaskNo}} · {{cloudStatusText}}</text>
+        </view>
+        <view class="cloud-result" wx:if="{{cloudResultUrl}}">
+          <image class="cloud-result__img" src="{{cloudResultUrl}}" mode="aspectFit" />
+          <view class="tiny">结果保存在私有 OSS，30 天内可查看；到期自动清理。</view>
+          <view class="grid-2" style="margin-top: 16rpx">
+            <view class="btn btn--ghost" bindtap="applyCloudResultAsBase">用作新底图</view>
+            <view class="btn btn--primary" bindtap="saveCloudResult">保存到相册</view>
+          </view>
+        </view>
+      </view>
+      <view class="plan-actions" wx:if="{{!planNeedsClarification && planCanApply}}">
         <view class="btn btn--primary btn--block {{planCanApply ? '' : 'btn--disabled'}}" bindtap="applyPlan">
           {{planActionLabel}}
         </view>

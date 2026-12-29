@@ -260,13 +260,25 @@ CREATE TABLE `app_cloud_task` (
   `status`             TINYINT      NOT NULL DEFAULT 0 COMMENT '0排队 1处理中 2成功 3失败 4已取消',
   `auth_scope`         VARCHAR(200) NOT NULL DEFAULT '' COMMENT 'F-CLD-01 逐次授权文案快照（本次将上行 1 张图片…）',
   `authorized_at`      DATETIME     NOT NULL COMMENT '逐次显式授权时间（未授权不得上行）',
+  `prompt`             VARCHAR(1000) NULL COMMENT '最终发送给云端图像模型的中文编辑指令',
+  `params_json`        TEXT         NULL COMMENT '规划步骤参数 JSON（scene/style/outfit 等）',
+  `model_name`         VARCHAR(64)  NULL COMMENT '实际调用的图像模型名',
   `input_fingerprint`  CHAR(64)     NULL COMMENT '上行文件指纹（哈希，非图片）',
+  `input_bucket`       VARCHAR(64)  NULL COMMENT '私有桶名称',
   `input_object_key`   VARCHAR(200) NULL COMMENT '限时桶对象键；删除后置空',
   `input_uploaded_at`  DATETIME     NULL,
   `input_deleted`      TINYINT      NOT NULL DEFAULT 0 COMMENT '1=已物理删除',
   `input_deleted_at`   DATETIME     NULL,
   `result_returned_at` DATETIME     NULL,
   `result_ack_at`      DATETIME     NULL COMMENT '结果回传确认时间（触发即时删除）',
+  `result_bucket`      VARCHAR(64)  NULL COMMENT '结果所在私有桶',
+  `result_object_key`  VARCHAR(200) NULL COMMENT '结果对象键；30 天清理后置空',
+  `result_fingerprint` CHAR(64)     NULL COMMENT '结果文件 SHA-256，删除审计用',
+  `result_content_type` VARCHAR(100) NULL COMMENT '结果图片 MIME 类型',
+  `result_size`        BIGINT       NULL COMMENT '结果文件字节数',
+  `result_expires_at`  DATETIME     NULL COMMENT '结果到期删除时间（默认 30 天）',
+  `result_deleted`     TINYINT      NOT NULL DEFAULT 0 COMMENT '1=结果已过期删除',
+  `result_deleted_at`  DATETIME     NULL COMMENT '结果删除时间',
   `error_code`         VARCHAR(64)  NULL,
   `error_message`      VARCHAR(300) NULL COMMENT '可读失败原因（供后台排查）',
   `retry_count`        INT          NOT NULL DEFAULT 0,
@@ -277,7 +289,8 @@ CREATE TABLE `app_cloud_task` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_cloud_task_no` (`task_no`),
   KEY `idx_cloud_user_status` (`user_id`, `status`),
-  KEY `idx_cloud_created` (`created_at`)
+  KEY `idx_cloud_created` (`created_at`),
+  KEY `idx_cloud_result_expire` (`result_expires_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='云增强任务（唯一图片上行通道，图片为限时数据）';
 
 DROP TABLE IF EXISTS `app_deletion_audit`;

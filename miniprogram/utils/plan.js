@@ -90,7 +90,7 @@ function mapStep(rawStep, index, ctx) {
   switch (capability) {
     case 'FACE_DETECT':
       title = '人脸检查'
-      detail = '确认单人画面与构图；当前版本提供拍摄引导，真实检测模型尚未接入。'
+      detail = '确认单人画面与构图；拍照 / 相册质检由本机 Python 服务输出人脸数量、清晰度与曝光结果。'
       break
     case 'MATTING':
       title = '人像抠图'
@@ -184,9 +184,17 @@ function mapStep(rawStep, index, ctx) {
       break
     case 'SUPER_RES':
       title = '超分增强'
-      detail = cloud ? '需要云端生成，当前版本未开放，照片不会上传。' : '本机超分当前版本未开放。'
-      statusLabel = cloud ? '云端未开放' : '未开放'
-      statusClass = 'tag tag--tan'
+      if (cloud) {
+        detail = '提升画质与细节（Qwen-Image-Edit），提交前需逐次确认上传 1 张照片。'
+        action = 'cloud'
+        valid = true
+        statusLabel = '需授权云端生成'
+        statusClass = 'tag tag--ink'
+      } else {
+        detail = '本机超分当前版本未开放。'
+        statusLabel = '未开放'
+        statusClass = 'tag tag--tan'
+      }
       break
     case 'EXPORT_BUNDLE':
       title = '多份交付'
@@ -196,21 +204,59 @@ function mapStep(rawStep, index, ctx) {
       break
     case 'STYLE_TRANSFER':
       title = '生成式风格迁移'
-      detail = (STYLE_LABEL[String(params.style || '').toUpperCase()] || '指定风格') + ' · 需要云端生成模型。'
-      statusLabel = '云端未开放'
-      statusClass = 'tag tag--tan'
+      if (cloud) {
+        detail = (STYLE_LABEL[String(params.style || '').toUpperCase()] || '指定风格') + ' · Qwen 云端生成，需逐次授权。'
+        action = 'cloud'
+        valid = true
+        statusLabel = '需授权云端生成'
+        statusClass = 'tag tag--ink'
+      } else {
+        detail = '生成式风格迁移仅在云端步骤可用。'
+        statusLabel = '不可用'
+        statusClass = 'tag tag--tan'
+      }
       break
     case 'GEN_BACKGROUND':
       title = '生成式换背景'
-      detail = (SCENE_LABEL[String(params.scene || '').toUpperCase()] || '指定场景') + ' · 需要云端生成模型。'
-      statusLabel = '云端未开放'
-      statusClass = 'tag tag--tan'
+      if (cloud) {
+        detail = (SCENE_LABEL[String(params.scene || '').toUpperCase()] || '指定场景') + ' · Qwen 云端生成，需逐次授权。'
+        action = 'cloud'
+        valid = true
+        statusLabel = '需授权云端生成'
+        statusClass = 'tag tag--ink'
+      } else {
+        detail = '生成式换背景仅在云端步骤可用。'
+        statusLabel = '不可用'
+        statusClass = 'tag tag--tan'
+      }
+      break
+    case 'IMAGE_EDIT':
+      title = '智能编排 · 一键换衣 / 图像编辑'
+      if (cloud) {
+        detail = '智能编排：一键换衣、服饰改色、调整姿势动作或场景（如半身扩展为全身）· Qwen 云端生成，需逐次授权。'
+        action = 'cloud'
+        valid = true
+        statusLabel = '需授权云端生成'
+        statusClass = 'tag tag--ink'
+      } else {
+        detail = '云端图像编辑仅在云端步骤可用。'
+        statusLabel = '不可用'
+        statusClass = 'tag tag--tan'
+      }
       break
     case 'TRY_ON':
       title = '虚拟试衣'
-      detail = (params.outfitId ? '服装 ' + params.outfitId : '指定服装') + ' · 需要云端生成模型。'
-      statusLabel = '云端未开放'
-      statusClass = 'tag tag--tan'
+      if (cloud) {
+        detail = (params.outfitId ? '服装 ' + params.outfitId : '指定服装') + ' · Qwen 云端生成，需逐次授权。'
+        action = 'cloud'
+        valid = true
+        statusLabel = '需授权云端生成'
+        statusClass = 'tag tag--ink'
+      } else {
+        detail = '虚拟试衣仅在云端步骤可用。'
+        statusLabel = '不可用'
+        statusClass = 'tag tag--tan'
+      }
       break
     default:
       title = capability || '未知能力'
@@ -219,12 +265,10 @@ function mapStep(rawStep, index, ctx) {
       statusClass = 'tag tag--tan'
   }
 
-  if (cloud) {
-    if (action !== 'none') {
-      action = 'none'
-      valid = false
-    }
-    statusLabel = '云端未开放'
+  if (cloud && action !== 'cloud') {
+    action = 'none'
+    valid = false
+    statusLabel = '不支持'
     statusClass = 'tag tag--tan'
   }
 
@@ -239,6 +283,7 @@ function mapStep(rawStep, index, ctx) {
     valid,
     statusLabel,
     statusClass,
+    params,
     apply
   }
 }
@@ -250,7 +295,10 @@ function mapPlan(rawPlan, context) {
   const rawSteps = Array.isArray(plan.steps) ? plan.steps : []
   const steps = rawSteps.map((step, index) => mapStep(step, index, ctx))
   const needsClarification = !!plan.needsClarification
-  const hasCloud = steps.some((step) => step.cloud)
+  const cloudSteps = needsClarification
+    ? []
+    : steps.filter((step) => step.cloud && step.action === 'cloud' && step.valid)
+  const hasCloud = cloudSteps.length > 0
   const idStep = needsClarification
     ? null
     : steps.find((step) => step.action === 'idphoto' && step.valid && step.apply)
@@ -276,12 +324,15 @@ function mapPlan(rawPlan, context) {
     actionKind = 'matte'
     actionLabel = '重试本机抠图'
     canApply = true
+  } else if (hasCloud) {
+    actionKind = 'cloud'
+    actionLabel = '请在下方授权后云端生成'
   }
 
   const idPhoto = idStep && idStep.apply ? idStep.apply : null
   let cloudNotice = ''
   if (hasCloud) {
-    cloudNotice = '该计划含云端步骤：本版本不执行、照片不会上传，只应用可用的本机步骤。'
+    cloudNotice = '该计划含 ' + cloudSteps.length + ' 项云端生成步骤（Qwen-Image-Edit）。需勾选本次授权后才能上行 1 张照片；任务结束立即删除原图，结果在私有存储保留 30 天。'
   }
 
   return {
@@ -294,6 +345,8 @@ function mapPlan(rawPlan, context) {
     clarifyQuestion: plan.clarifyQuestion || '请再具体描述一下想要的效果。',
     needsUserConfirm: !!plan.needsUserConfirm || hasCloud,
     hasCloud,
+    cloudCapability: cloudSteps.length ? cloudSteps[0].capability : '',
+    cloudParamsJson: JSON.stringify(cloudSteps.map((step) => ({ capability: step.capability, params: step.params || {} }))),
     cloudNotice,
     steps,
     idPhoto,

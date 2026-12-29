@@ -9,6 +9,7 @@ import { PALETTE, C_SUB, tooltip, legendBase, gridBase, catAxis, valAxis, barGra
 
 const benefitOptions = [
   '每日 5 张免费额度',
+  '每日 30 次免费额度',
   '云增强免费用量（20 次/月）',
   '高清无水印导出',
   '虚拟影楼全部背景模板',

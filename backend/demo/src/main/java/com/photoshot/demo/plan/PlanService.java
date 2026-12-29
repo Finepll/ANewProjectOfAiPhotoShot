@@ -49,6 +49,23 @@ public class PlanService {
         }
         if (plan == null) {
             plan = MockPlanner.plan(input);
+        } else if (plan.needsClarification()) {
+            PlanDsl rulePlan = MockPlanner.plan(input);
+            if (!rulePlan.needsClarification()) {
+                log.info("大模型未给出可执行计划，但规则识别到明确编辑需求，改用规则计划");
+                plan = rulePlan;
+                source = "RULE";
+            }
+        }
+
+        if (plan != null && MockPlanner.requiresSelectiveEdit(input)
+                && (!hasImageEdit(plan) || hasLutFilter(plan))) {
+            PlanDsl rulePlan = MockPlanner.plan(input);
+            if (hasImageEdit(rulePlan)) {
+                log.info("模型把换衣/局部改色误判为非生成步骤，改用规则计划走 IMAGE_EDIT");
+                plan = rulePlan;
+                source = "RULE";
+            }
         }
 
         PlanValidator.Result result = validator.validate(plan);
@@ -78,7 +95,24 @@ public class PlanService {
         return null;
     }
 
+    private boolean hasImageEdit(PlanDsl plan) {
+        if (plan == null || plan.steps() == null) {
+            return false;
+        }
+        return plan.steps().stream().anyMatch(step -> step != null
+                && "IMAGE_EDIT".equals(step.capability()) && "CLOUD".equals(step.execution()));
+    }
+
     /** 模型偶尔无视「不要代码围栏」，这里兜一层，不依赖提示词自觉。 */
+
+    private boolean hasLutFilter(PlanDsl plan) {
+        if (plan == null || plan.steps() == null) {
+            return false;
+        }
+        return plan.steps().stream().anyMatch(step -> step != null
+                && "LUT_FILTER".equals(step.capability()));
+    }
+
     private String stripFence(String raw) {
         String text = raw.strip();
         if (!text.startsWith("```")) {

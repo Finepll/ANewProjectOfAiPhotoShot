@@ -190,6 +190,59 @@ CREATE TABLE app_user_privacy (
   updated_at         DATETIME NOT NULL
 );
 
+DROP TABLE IF EXISTS app_cloud_task;
+CREATE TABLE app_cloud_task (
+  id                  BIGINT AUTO_INCREMENT PRIMARY KEY,
+  task_no             VARCHAR(40)  NOT NULL,
+  user_id             BIGINT       NOT NULL,
+  capability          VARCHAR(32)  NOT NULL,
+  model_tier          VARCHAR(32)  NOT NULL DEFAULT 'STANDARD',
+  status              TINYINT      NOT NULL DEFAULT 0,
+  auth_scope          VARCHAR(200) NOT NULL DEFAULT '',
+  authorized_at       DATETIME     NOT NULL,
+  prompt              VARCHAR(1000) NULL,
+  params_json         CLOB         NULL,
+  model_name          VARCHAR(64)  NULL,
+  input_bucket        VARCHAR(64)  NULL,
+  input_fingerprint   CHAR(64)     NULL,
+  input_object_key    VARCHAR(200) NULL,
+  input_uploaded_at   DATETIME     NULL,
+  input_deleted       TINYINT      NOT NULL DEFAULT 0,
+  input_deleted_at    DATETIME     NULL,
+  result_bucket       VARCHAR(64)  NULL,
+  result_object_key   VARCHAR(200) NULL,
+  result_fingerprint  CHAR(64)     NULL,
+  result_content_type VARCHAR(100) NULL,
+  result_size         BIGINT       NULL,
+  result_expires_at   DATETIME     NULL,
+  result_deleted      TINYINT      NOT NULL DEFAULT 0,
+  result_deleted_at   DATETIME     NULL,
+  result_returned_at  DATETIME     NULL,
+  result_ack_at       DATETIME     NULL,
+  error_code          VARCHAR(64)  NULL,
+  error_message       VARCHAR(300) NULL,
+  retry_count         INT          NOT NULL DEFAULT 0,
+  cost_ms             INT          NULL,
+  quota_flow_no       VARCHAR(40)  NULL,
+  created_at          DATETIME     NOT NULL,
+  updated_at          DATETIME     NOT NULL,
+  CONSTRAINT uk_cloud_task_no UNIQUE (task_no)
+);
+
+DROP TABLE IF EXISTS app_deletion_audit;
+CREATE TABLE app_deletion_audit (
+  id               BIGINT AUTO_INCREMENT PRIMARY KEY,
+  task_no          VARCHAR(40)  NOT NULL,
+  object_kind      VARCHAR(24)  NOT NULL,
+  object_key       VARCHAR(200) NOT NULL,
+  file_fingerprint CHAR(64)     NOT NULL DEFAULT '',
+  deleted_at       DATETIME     NOT NULL,
+  delete_mode      VARCHAR(16)  NOT NULL DEFAULT 'AUTO',
+  operator         VARCHAR(64)  NOT NULL DEFAULT 'system',
+  audit_hash       CHAR(64)     NOT NULL,
+  created_at       DATETIME     NOT NULL
+);
+
 DROP TABLE IF EXISTS app_quota_account;
 CREATE TABLE app_quota_account (
   user_id       BIGINT PRIMARY KEY,

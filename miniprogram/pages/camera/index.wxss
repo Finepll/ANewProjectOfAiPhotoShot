@@ -284,3 +284,28 @@
   padding-top: 20rpx;
   border-top: 2rpx solid var(--c-line);
 }
+
+.check__dot--error {
+  background: var(--c-ink-3);
+  border: 2rpx solid var(--c-tan);
+}
+
+.notice--error {
+  align-items: flex-start;
+  background: rgba(208, 138, 114, 0.16);
+  border: 2rpx solid rgba(208, 138, 114, 0.45);
+}
+
+.quality-error__title {
+  font-size: 25rpx;
+  color: var(--c-ink);
+  margin-bottom: 6rpx;
+}
+
+.quality-retry {
+  flex: none;
+  padding: 12rpx 20rpx;
+  background: var(--c-ink);
+  color: var(--c-cream);
+  font-size: 22rpx;
+}

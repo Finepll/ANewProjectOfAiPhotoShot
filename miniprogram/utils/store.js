@@ -2,6 +2,8 @@
  * 本地存储封装 —— 小程序端所有数据默认只落本机（F-ACC-03 本地隐私模式）
  * 正式环境接入后端后，把这里替换成 wx.request 即可。
  */
+const tokenUtil = require('./token')
+
 const KEYS = {
   user: 'ap_user',
   token: 'ap_token',
@@ -40,16 +42,31 @@ function write(key, value) {
   }
 }
 
-/** 首次启动写入演示数据 */
+function isDemoWork(item) {
+  return !!(item && (item.demo === true || String(item.id || '').indexOf('WK-DEMO-') === 0))
+}
+
+function realWorks() {
+  const list = read(KEYS.works, [])
+  return (Array.isArray(list) ? list : []).filter((item) => !isDemoWork(item))
+}
+
+/** 首次启动初始化本机配置；导出记录不预置任何演示数据 */
 function ensureSeed() {
-  if (read(KEYS.seeded, false)) return
+  if (read(KEYS.seeded, false)) {
+    const stored = read(KEYS.works, [])
+    if (Array.isArray(stored) && stored.some(isDemoWork)) {
+      write(KEYS.works, stored.filter((item) => !isDemoWork(item)))
+    }
+    return
+  }
   const mock = require('./mock')
   write(KEYS.agreements, { portrait: false, privacy: false, service: false, signedAt: '' })
   write(KEYS.privacy, { localMode: true, cloudAllowed: false, faceFeatureSaved: false, autoCleanDays: 7, upCount: 0 })
   write(KEYS.freq, { date: todayStr(), count: 0 })
   write(KEYS.member, { active: false, planId: '', planName: '', expireAt: '', benefits: [] })
   write(KEYS.quota, mock.SEED_QUOTA)
-  write(KEYS.works, mock.SEED_WORKS)
+  write(KEYS.works, [])
   write(KEYS.orders, mock.SEED_ORDERS)
   write(KEYS.drafts, [])
   write(KEYS.seeded, true)
@@ -64,7 +81,16 @@ module.exports = {
   setUser: (user) => write(KEYS.user, user),
 
   /* ---------------- 登录态令牌（唯一允许持久化的账号信息） ---------------- */
-  getToken: () => read(KEYS.token, ''),
+  getToken() {
+    const token = read(KEYS.token, '')
+    if (!token) return ''
+    if (!tokenUtil.isUsable(token)) {
+      write(KEYS.token, '')
+      write(KEYS.user, null)
+      return ''
+    }
+    return token
+  },
   setToken: (token) => write(KEYS.token, token),
 
   /** 退出登录：清除令牌与账号展示信息，额度/协议凭证按合规要求不留残留 */
@@ -195,20 +221,27 @@ module.exports = {
   setAgreements: (agreements) => write(KEYS.agreements, agreements),
 
   /* ---------------- 作品（导出记录：只存元信息） ---------------- */
-  getWorks: () => read(KEYS.works, []),
-  addWork(work) {
-    const list = read(KEYS.works, [])
-    list.unshift(work)
+  createWorkId: () => 'WK-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(),
+  getWorks: () => realWorks(),
+  upsertWork(work) {
+    if (!work || !work.id) return realWorks()
+    const list = realWorks()
+    const index = list.findIndex((item) => item.id === work.id)
+    if (index > -1) list[index] = Object.assign({}, list[index], work)
+    else list.unshift(work)
     write(KEYS.works, list.slice(0, 60))
     return list
   },
+  addWork(work) {
+    return module.exports.upsertWork(work)
+  },
   removeWork(id) {
-    const list = read(KEYS.works, []).filter((item) => item.id !== id)
+    const list = realWorks().filter((item) => item.id !== id)
     write(KEYS.works, list)
     return list
   },
   updateWork(id, patch) {
-    const list = read(KEYS.works, []).map((item) => (item.id === id ? Object.assign({}, item, patch) : item))
+    const list = realWorks().map((item) => (item.id === id ? Object.assign({}, item, patch) : item))
     write(KEYS.works, list)
     return list
   },

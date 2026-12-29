@@ -164,10 +164,12 @@ const CAPTURE_GUIDES = [
 
 /* ---------------- F-CAP-03 端侧质检项 ---------------- */
 const QUALITY_CHECKS = [
-  { key: 'size', name: '分辨率', desc: '长边 ≥ 1200px' },
-  { key: 'light', name: '亮度', desc: '不过暗 / 不过曝' },
-  { key: 'face', name: '人脸', desc: '检测到 1 张清晰人脸' },
-  { key: 'multi', name: '多人脸', desc: '画面中无其他人脸' }
+  { key: 'size', name: '分辨率', desc: '长边 ≥ 600px' },
+  { key: 'exposure', name: '曝光', desc: '亮度正常，不过暗 / 不过曝' },
+  { key: 'sharpness', name: '清晰度', desc: '人像边缘清楚、不模糊' },
+  { key: 'face', name: '人脸检测', desc: '画面中检测到人脸' },
+  { key: 'multi', name: '多人脸', desc: '画面中仅允许 1 张人脸' },
+  { key: 'front', name: '正面姿态', desc: '正对镜头，不歪头、不侧脸' }
 ]
 
 /* ---------------- F-STU-02 多模型能力编排（大模型中枢拆解） ---------------- */
@@ -226,36 +228,11 @@ const PRIVACY_ITEMS = [
   { key: 'work', name: '成品作品', where: '小程序本地存储', keep: '由你手动删除', risk: '低' },
   { key: 'draft', name: '编辑草稿', where: '小程序本地存储', keep: '最多保留 20 条', risk: '低' },
   { key: 'face', name: '人脸特征', where: '默认不保存', keep: '关闭后立即清除', risk: '高（默认关闭）' },
-  { key: 'cloud', name: '云增强上行文件', where: '云端临时桶', keep: '回传后即时删除', risk: '中（需显式授权）' }
+  { key: 'cloud', name: '云端生成文件', where: '私有 OSS', keep: '原图任务结束即删，结果 30 天', risk: '中（需逐次授权）' }
 ]
 
 /* ---------------- 演示种子数据 ---------------- */
 const SEED_QUOTA = 5
-
-const SEED_WORKS = [
-  {
-    id: 'WK-DEMO-1',
-    title: '雾蓝影棚 · 证件照',
-    type: 'idphoto',
-    source: '端侧生成',
-    createdAt: '2026-10-10 20:14',
-    demo: true,
-    bg: { type: 'linear', from: '#DCE6EC', to: '#9FB3BF', angle: 140 },
-    spec: '一寸 · 标准蓝底',
-    size: '295 × 413'
-  },
-  {
-    id: 'WK-DEMO-2',
-    title: '暖光影棚 · 写真',
-    type: 'studio',
-    source: '端侧生成',
-    createdAt: '2026-10-09 19:02',
-    demo: true,
-    bg: { type: 'linear', from: '#F3E3CE', to: '#C9A882', angle: 140 },
-    theme: '暖阳',
-    size: '1080 × 1440'
-  }
-]
 
 const SEED_ORDERS = [
   {
@@ -293,6 +270,5 @@ module.exports = {
   PLANS,
   PRIVACY_ITEMS,
   SEED_QUOTA,
-  SEED_WORKS,
   SEED_ORDERS
 }

@@ -7,6 +7,8 @@ const matte = require('../../utils/matte')
 const request = require('../../utils/request')
 const planModel = require('../../utils/plan')
 
+const CLOUD_AUTH_SCOPE = '本次授权上传 1 张当前画面到云端生成，仅用于本次任务；任务结束后立即删除原图，结果在私有存储保留 30 天。'
+
 const EMPTY_TEMPLATE = {
   id: 'DEFAULT',
   name: '默认影棚',
@@ -71,6 +73,16 @@ Page({
     planCanApply: false,
     planActionLabel: '',
     planError: '',
+    cloudAllowed: false,
+    cloudConsent: false,
+    cloudSubmitting: false,
+    cloudError: '',
+    cloudTaskNo: '',
+    cloudStatus: 0,
+    cloudStatusText: '',
+    cloudResultUrl: '',
+    cloudResultExpiresAt: '',
+    cloudAuthScope: CLOUD_AUTH_SCOPE,
     exporting: false
   },
 
@@ -110,7 +122,9 @@ Page({
     }
     app.globalData.activeTemplate = template
     app.globalData.activeTheme = theme
+    const privacy = app.globalData.privacy || {}
     this.setData({
+      cloudAllowed: !!privacy.cloudAllowed,
       template,
       activeTheme: theme,
       stickers,
@@ -119,6 +133,11 @@ Page({
       selectedSticker: stickers.length ? stickers[0].id : ''
     })
     this.refreshMaterials(safeQuery)
+  },
+
+  onShow() {
+    const privacy = app.globalData.privacy || {}
+    this.setData({ cloudAllowed: !!privacy.cloudAllowed })
   },
 
   onReady() {
@@ -130,6 +149,7 @@ Page({
   },
 
   onUnload() {
+    this.stopCloudPolling()
     this.materialsLoadSeq = (this.materialsLoadSeq || 0) + 1
     this.bgLoadToken = (this.bgLoadToken || 0) + 1
     this.matteSeq = (this.matteSeq || 0) + 1
@@ -461,7 +481,9 @@ Page({
     ctx.clearRect(0, 0, cw, ch)
     if (visible.bg) {
       render.drawBackground(ctx, cw, ch, this.data.template.bg, this.bgImage)
-      if (this.data.blur > 0) render.drawBackgroundBlur(ctx, cw, ch, this.data.template.bg, this.data.blur)
+      if (this.data.blur > 0) {
+        render.drawBackgroundBlur(ctx, this.canvas, cw, ch, this.data.template.bg, this.bgImage, this.data.blur)
+      }
     }
     if (visible.sticker) {
       render.drawStickers(ctx, cw, ch, this.data.stickers, this.stickerImages)
@@ -673,9 +695,13 @@ Page({
   /* ---------------- F-STU-02 大模型能力编排 ---------------- */
   openPlanSheet() {
     this.setData({ showPlanSheet: true, planError: '' })
+    if (this.data.cloudTaskNo && (this.data.cloudStatus === 0 || this.data.cloudStatus === 1)) {
+      this.startCloudPolling(this.data.cloudTaskNo)
+    }
   },
 
   closePlanSheet() {
+    this.stopCloudPolling()
     if (this.data.planning) {
       this.planSeq = (this.planSeq || 0) + 1
     }
@@ -704,6 +730,7 @@ Page({
     const seq = (this.planSeq || 0) + 1
     this.planSeq = seq
     this.planView = null
+    this.stopCloudPolling()
     this.setData({
       planning: true,
       planError: '',
@@ -717,7 +744,15 @@ Page({
       planHasCloud: false,
       planCloudNotice: '',
       planCanApply: false,
-      planActionLabel: ''
+      planActionLabel: '',
+      cloudConsent: false,
+      cloudSubmitting: false,
+      cloudError: '',
+      cloudTaskNo: '',
+      cloudStatus: 0,
+      cloudStatusText: '',
+      cloudResultUrl: '',
+      cloudResultExpiresAt: ''
     })
     const stickerLib =
       this.data.stickerLib && this.data.stickerLib.length ? this.data.stickerLib : mock.STICKERS
@@ -769,6 +804,263 @@ Page({
       return message || '无法连接后端，请确认本地服务已启动。'
     }
     return message || '规划失败，请稍后重试。'
+  },
+
+  /* ---------------- 云端生成（Qwen-Image-Edit，逐次授权） ---------------- */
+  toggleCloudConsent() {
+    if (this.data.cloudSubmitting) return
+    this.setData({ cloudConsent: !this.data.cloudConsent, cloudError: '' })
+  },
+
+  openProfileForCloud() {
+    this.setData({ showPlanSheet: false })
+    wx.switchTab({ url: '/pages/profile/index' })
+  },
+
+  submitCloudGeneration() {
+    if (this.data.cloudSubmitting) return
+    if (!this.data.cloudAllowed) {
+      this.promptEnableCloud()
+      return
+    }
+    if (!this.data.cloudConsent) {
+      wx.showToast({ title: '请先勾选本次云端上传授权', icon: 'none' })
+      return
+    }
+    const view = this.planView
+    if (!view || !view.hasCloud) return
+    if (!request.getToken()) {
+      wx.showToast({ title: '请先登录后再使用云端生成', icon: 'none' })
+      return
+    }
+    const seq = (this.cloudSubmitSeq || 0) + 1
+    this.cloudSubmitSeq = seq
+    this.setData({
+      cloudSubmitting: true,
+      cloudError: '',
+      cloudTaskNo: '',
+      cloudStatus: 0,
+      cloudStatusText: '提交中…',
+      cloudResultUrl: '',
+      cloudResultExpiresAt: ''
+    })
+    this.prepareCloudUpload()
+      .then((filePath) => {
+        if (!filePath) throw new Error('当前没有可上行的照片，请先拍摄或导入照片')
+        return request.submitCloudTask({
+          filePath: filePath,
+          capability: view.cloudCapability || 'IMAGE_EDIT',
+          prompt: this.data.planText || '',
+          paramsJson: view.cloudParamsJson || '{}',
+          authScope: this.data.cloudAuthScope
+        })
+      })
+      .then((task) => {
+        if (seq !== this.cloudSubmitSeq) return
+        const status = Number(task.status) || 0
+        this.setData({
+          cloudTaskNo: task.taskNo || '',
+          cloudStatus: status,
+          cloudStatusText: task.statusText || '排队中',
+          cloudSubmitting: status === 0 || status === 1,
+          cloudError: ''
+        })
+        if (status === 2) {
+          this.setData({
+            cloudResultUrl: task.resultUrl || '',
+            cloudResultExpiresAt: task.resultExpiresAt || ''
+          })
+          return
+        }
+        if (status === 0 || status === 1) this.startCloudPolling(task.taskNo)
+      })
+      .catch((err) => {
+        if (seq !== this.cloudSubmitSeq) return
+        this.setData({ cloudSubmitting: false, cloudStatusText: '', cloudError: this.describeCloudError(err) })
+        if (err && err.code === 50002 && String(err.message || '').indexOf('隐私看板') > -1) {
+          this.promptEnableCloud()
+        }
+      })
+  },
+
+  promptEnableCloud() {
+    if (!request.getToken()) {
+      wx.showToast({ title: '请先登录后再开启云端授权', icon: 'none' })
+      return
+    }
+    wx.showModal({
+      title: '开启云端生成授权',
+      content: '开启后每次提交云端任务仍会单独要求你勾选本次授权（上传 1 张照片、原图即删、结果保留 30 天）。是否现在开启？',
+      confirmText: '开启授权',
+      success: (res) => {
+        if (!res.confirm) return
+        request
+          .updatePrivacy({ cloudAllowed: 1 })
+          .then((data) => {
+            store.applyProfile(data)
+            app.refreshGlobal()
+            this.setData({ cloudAllowed: true, cloudError: '' })
+            wx.showToast({ title: '已开启，请勾选本次授权', icon: 'none' })
+          })
+          .catch((err) => {
+            wx.showToast({ title: this.describeCloudError(err), icon: 'none' })
+          })
+      }
+    })
+  },
+
+  prepareCloudUpload() {
+    if (this.canvas && this.cw && this.ch) {
+      const destWidth = Math.round(this.cw * this.dpr * 1.4)
+      const destHeight = Math.round(this.ch * this.dpr * 1.4)
+      return render
+        .toTempFile(this.canvas, { width: this.cw, height: this.ch, destWidth, destHeight, quality: 0.95 })
+        .catch(() => app.globalData.sourcePhoto || '')
+    }
+    return Promise.resolve(app.globalData.sourcePhoto || '')
+  },
+
+  startCloudPolling(taskNo) {
+    if (!taskNo) return
+    this.stopCloudPolling()
+    const seq = this.cloudPollSeq
+    let failures = 0
+    const tick = () => {
+      if (seq !== this.cloudPollSeq) return
+      request
+        .getCloudTask(taskNo)
+        .then((task) => {
+          if (seq !== this.cloudPollSeq) return
+          failures = 0
+          const status = Number(task.status) || 0
+          const patch = {
+            cloudStatus: status,
+            cloudStatusText: task.statusText || ''
+          }
+          if (status === 2) {
+            patch.cloudSubmitting = false
+            patch.cloudResultUrl = task.resultUrl || ''
+            patch.cloudResultExpiresAt = task.resultExpiresAt || ''
+            patch.cloudError = ''
+            this.setData(patch)
+            this.stopCloudPolling()
+            return
+          }
+          if (status === 3 || status === 4) {
+            patch.cloudSubmitting = false
+            patch.cloudConsent = false
+            patch.cloudError = task.errorMessage || (status === 4 ? '任务已取消，次数已退回' : '云端生成失败，次数已退回')
+            this.setData(patch)
+            this.stopCloudPolling()
+            return
+          }
+          this.setData(patch)
+          this.cloudPollTimer = setTimeout(tick, 2500)
+        })
+        .catch((err) => {
+          if (seq !== this.cloudPollSeq) return
+          failures += 1
+          if (failures >= 3) {
+            this.setData({ cloudSubmitting: false, cloudError: this.describeCloudError(err) })
+            this.stopCloudPolling()
+            return
+          }
+          this.cloudPollTimer = setTimeout(tick, 3000)
+        })
+    }
+    tick()
+  },
+
+  stopCloudPolling() {
+    this.cloudPollSeq = (this.cloudPollSeq || 0) + 1
+    if (this.cloudPollTimer) {
+      clearTimeout(this.cloudPollTimer)
+      this.cloudPollTimer = null
+    }
+  },
+
+  cancelCloudGeneration() {
+    const taskNo = this.data.cloudTaskNo
+    if (!taskNo || !this.data.cloudSubmitting) return
+    request
+      .cancelCloudTask(taskNo)
+      .then((task) => {
+        this.stopCloudPolling()
+        this.setData({
+          cloudSubmitting: false,
+          cloudStatus: Number(task.status) || 4,
+          cloudStatusText: task.statusText || '已取消',
+          cloudError: ''
+        })
+      })
+      .catch((err) => {
+        this.setData({ cloudError: this.describeCloudError(err) })
+      })
+  },
+
+  saveCloudResult() {
+    const taskNo = this.data.cloudTaskNo
+    if (!taskNo) {
+      wx.showToast({ title: '结果不可用，请重新查询', icon: 'none' })
+      return
+    }
+    wx.showLoading({ title: '下载结果中' })
+    request
+      .downloadCloudResult(taskNo)
+      .then((filePath) => {
+        wx.hideLoading()
+        wx.saveImageToPhotosAlbum({
+          filePath,
+          success: () => wx.showToast({ title: '已保存到相册', icon: 'success' }),
+          fail: () => wx.showToast({ title: '保存失败，请检查相册权限', icon: 'none' })
+        })
+      })
+      .catch((err) => {
+        wx.hideLoading()
+        this.showDownloadError(err)
+      })
+  },
+
+  showDownloadError(err) {
+    const message = (err && err.message) || '下载失败，请稍后重试'
+    console.error('cloud result download failed:', message)
+    wx.showModal({ title: '下载失败', content: message, showCancel: false })
+  },
+
+  applyCloudResultAsBase() {
+    const taskNo = this.data.cloudTaskNo
+    if (!taskNo) {
+      wx.showToast({ title: '结果不可用，请重新查询', icon: 'none' })
+      return
+    }
+    wx.showLoading({ title: '载入结果中' })
+    request
+      .downloadCloudResult(taskNo)
+      .then((filePath) => {
+        wx.hideLoading()
+        app.globalData.sourcePhoto = filePath
+        this.stopCloudPolling()
+        wx.redirectTo({ url: '/pages/editor/index?templateId=' + encodeURIComponent(this.data.template.id) })
+      })
+      .catch((err) => {
+        wx.hideLoading()
+        this.showDownloadError(err)
+      })
+  },
+
+  describeCloudError(err) {
+    const code = err && err.code
+    const message = (err && err.message) || ''
+    if (code === 20001 || code === 20002) return '登录态已失效，请先在“我的”重新登录。'
+    if (code === 50002) return message || '需要先开启并确认云端生成授权。'
+    if (code === 50003) return message || '云端生成尚未配置完成，请检查后端模型与私有 OSS 配置。'
+    if (code === 50001) return message || '云端任务排队较多，请稍后再试。'
+    if (code === 40001) return message || '可用生成次数不足，请先获取额度。'
+    if (code === 60001) return message || '照片格式或大小不符合要求。'
+    if (message.indexOf('url not in domain list') > -1) {
+      return '请求域名未放行：开发者工具请勾选“不校验合法域名”，真机需配置局域网地址。'
+    }
+    return message || '云端生成失败，请稍后重试。'
   },
 
   applyPlan() {
@@ -885,16 +1177,24 @@ Page({
     render
       .toTempFile(this.canvas, { width: this.cw, height: this.ch, destWidth, destHeight, quality: 0.95 })
       .then((tempFilePath) => {
-        app.globalData.lastResult = {
-          tempFilePath,
-          title: `${this.data.template.name} · ${this.data.activeTheme.name}`,
+        const title = `${this.data.template.name} · ${this.data.activeTheme.name}`
+        const record = {
+          id: store.createWorkId(),
+          title,
           type: 'studio',
+          layout: title,
+          dest: 'session',
+          destText: '仅本次查看',
+          savedToAlbum: false,
           width: destWidth,
           height: destHeight,
           source: this.data.matteState === 'service' ? '真实抠图 · 本机服务' : '近似抠图 · 降级',
-          template: this.data.template,
-          theme: this.data.activeTheme
+          templateId: this.data.template.id,
+          themeId: this.data.activeTheme.id,
+          createdAt: new Date().toLocaleString('zh-CN')
         }
+        store.addWork(record)
+        app.globalData.lastResult = Object.assign({ tempFilePath }, record)
         this.setData({ exporting: false })
         wx.navigateTo({ url: '/pages/result/index' })
       })
