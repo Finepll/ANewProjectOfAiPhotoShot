@@ -60,6 +60,54 @@ class PlanLlmApiTest extends ApiTestBase {
     }
 
     @Test
+    void plan_accepts_llm_image_edit_steps() {
+        MODE.set("IMAGE_EDIT");
+        String token = loginAndGetToken(newPhone());
+
+        ApiResponse response = post("/api/ai/plan", token,
+                Map.of("text", "把上半身照片改成骑自行车的全身照"));
+
+        assertThat(response.code()).isZero();
+        assertThat(response.data().path("source").asText()).isEqualTo("LLM");
+        assertThat(response.data().path("needsClarification").asBoolean()).isFalse();
+        assertThat(response.data().path("steps").get(1).path("capability").asText())
+                .isEqualTo("IMAGE_EDIT");
+    }
+
+    @Test
+    void plan_overrides_llm_refusal_when_rule_finds_concrete_edit() {
+        MODE.set("REFUSE_IMAGE_EDIT");
+        String token = loginAndGetToken(newPhone());
+
+        ApiResponse response = post("/api/ai/plan", token,
+                Map.of("text", "要骑着自行车的，衣服还是这套，下半身要波点裙"));
+
+        assertThat(response.code()).isZero();
+        assertThat(response.data().path("source").asText()).isEqualTo("RULE");
+        assertThat(response.data().path("needsClarification").asBoolean()).isFalse();
+        assertThat(response.data().path("steps").get(1).path("capability").asText())
+                .isEqualTo("IMAGE_EDIT");
+    }
+
+    @Test
+    void plan_overrides_llm_style_pack_misclassification_for_clothing_recolor() {
+        MODE.set("STYLE_OUTLINE");
+        String token = loginAndGetToken(newPhone());
+
+        ApiResponse response = post("/api/ai/plan", token,
+                Map.of("text", "把红衣变成藏蓝色，加白金色描边"));
+
+        assertThat(response.code()).isZero();
+        assertThat(response.data().path("source").asText()).isEqualTo("RULE");
+        assertThat(response.data().path("needsClarification").asBoolean()).isFalse();
+        assertThat(response.data().path("steps").toString())
+                .contains("IMAGE_EDIT")
+                .doesNotContain("LUT_FILTER")
+                .doesNotContain("STYLE_TRANSFER");
+        assertThat(response.data().path("estimatedCost").asInt()).isEqualTo(1);
+    }
+
+    @Test
     void plan_falls_back_to_rule_when_llm_returns_forbidden_capability() {
         MODE.set("FORBIDDEN");
         String token = loginAndGetToken(newPhone());
@@ -69,6 +117,21 @@ class PlanLlmApiTest extends ApiTestBase {
         assertThat(response.code()).isZero();
         assertThat(response.data().path("source").asText()).isEqualTo("RULE");
         assertThat(response.data().path("steps").toString()).contains("BLUR").doesNotContain("FACE_SWAP");
+    }
+
+    @Test
+    void plan_drops_lut_style_pack_when_llm_mixes_it_with_image_edit() {
+        MODE.set("MIXED_STYLE_EDIT");
+        String token = loginAndGetToken(newPhone());
+
+        ApiResponse response = post("/api/ai/plan", token,
+                Map.of("text", "把红衣变成藏蓝色，加白金色描边"));
+
+        assertThat(response.code()).isZero();
+        assertThat(response.data().path("source").asText()).isEqualTo("RULE");
+        assertThat(response.data().path("steps").toString())
+                .contains("IMAGE_EDIT")
+                .doesNotContain("LUT_FILTER");
     }
 
     private static HttpServer startStub() {
@@ -82,6 +145,34 @@ class PlanLlmApiTest extends ApiTestBase {
                         + "\"clarifyQuestion\":null,\"steps\":[{\"stepId\":\"s1\",\"capability\":\"FACE_SWAP\","
                         + "\"execution\":\"CLOUD\",\"params\":{},\"dependsOn\":[],\"required\":true}],"
                         + "\"explain\":\"bad\"}"
+                        : "REFUSE_IMAGE_EDIT".equals(MODE.get())
+                        ? "{\"intent\":\"UNKNOWN\",\"confidence\":0.9,\"needsClarification\":true,"
+                        + "\"clarifyQuestion\":\"虚拟试衣功能不支持，无法更换下半身服饰。\","
+                        + "\"steps\":[],\"explain\":\"涉及虚拟试衣，不在支持范围内。\"}"
+                        : "STYLE_OUTLINE".equals(MODE.get())
+                        ? "{\"intent\":\"STYLE\",\"confidence\":0.85,\"needsClarification\":false,"
+                        + "\"clarifyQuestion\":null,\"steps\":[{\"stepId\":\"s1\",\"capability\":\"FACE_DETECT\","
+                        + "\"execution\":\"DEVICE\",\"params\":{\"maxFaces\":1},\"dependsOn\":[],\"required\":true},"
+                        + "{\"stepId\":\"s2\",\"capability\":\"LUT_FILTER\",\"execution\":\"DEVICE\","
+                        + "\"params\":{\"preset\":\"COOL\"},\"dependsOn\":[\"s1\"],\"required\":true},"
+                        + "{\"stepId\":\"s3\",\"capability\":\"LUT_FILTER\",\"execution\":\"DEVICE\","
+                        + "\"params\":{\"preset\":\"OUTLINE\"},\"dependsOn\":[\"s1\"],\"required\":true}],"
+                        + "\"explain\":\"使用设备端调色与描边滤镜。\"}"
+                        : "MIXED_STYLE_EDIT".equals(MODE.get())
+                        ? "{\"intent\":\"COMPOSITE\",\"confidence\":0.85,\"needsClarification\":false,"
+                        + "\"clarifyQuestion\":null,\"steps\":[{\"stepId\":\"s1\",\"capability\":\"FACE_DETECT\","
+                        + "\"execution\":\"DEVICE\",\"params\":{\"maxFaces\":1},\"dependsOn\":[],\"required\":true},"
+                        + "{\"stepId\":\"s2\",\"capability\":\"IMAGE_EDIT\",\"execution\":\"CLOUD\","
+                        + "\"params\":{},\"dependsOn\":[\"s1\"],\"required\":true},"
+                        + "{\"stepId\":\"s3\",\"capability\":\"LUT_FILTER\",\"execution\":\"DEVICE\","
+                        + "\"params\":{\"preset\":\"OUTLINE\"},\"dependsOn\":[\"s1\"],\"required\":true}],"
+                        + "\"explain\":\"换衣加描边风格包。\"}"
+                        : "IMAGE_EDIT".equals(MODE.get())
+                        ? "{\"intent\":\"COMPOSITE\",\"confidence\":0.9,\"needsClarification\":false,"
+                        + "\"clarifyQuestion\":null,\"steps\":[{\"stepId\":\"s1\",\"capability\":\"FACE_DETECT\","
+                        + "\"execution\":\"DEVICE\",\"params\":{\"maxFaces\":1},\"dependsOn\":[],\"required\":true},"
+                        + "{\"stepId\":\"s2\",\"capability\":\"IMAGE_EDIT\",\"execution\":\"CLOUD\","
+                        + "\"params\":{},\"dependsOn\":[\"s1\"],\"required\":true}],\"explain\":\"扩展为全身场景\"}"
                         : "{\"intent\":\"STUDIO\",\"confidence\":0.92,\"needsClarification\":false,"
                         + "\"clarifyQuestion\":null,\"steps\":[{\"stepId\":\"s1\",\"capability\":\"LUT_FILTER\","
                         + "\"execution\":\"DEVICE\",\"params\":{\"preset\":\"COOL\"},\"dependsOn\":[],"

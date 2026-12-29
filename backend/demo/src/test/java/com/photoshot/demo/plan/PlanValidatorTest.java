@@ -119,6 +119,23 @@ class PlanValidatorTest {
     }
 
     @Test
+    @DisplayName("通用图像编辑走云端时通过校验")
+    void acceptsImageEditOnCloud() {
+        PlanDsl p = new PlanDsl("COMPOSITE", 0.9, false, null,
+                List.of(step("s1", "IMAGE_EDIT", "CLOUD", Map.of(), List.of())), "编辑照片");
+        PlanValidator.Result result = validator.validate(p);
+        assertTrue(result.valid(), () -> result.errors().toString());
+    }
+
+    @Test
+    @DisplayName("通用图像编辑不能走端侧")
+    void rejectsImageEditOnDevice() {
+        PlanDsl p = new PlanDsl("COMPOSITE", 0.9, false, null,
+                List.of(step("s1", "IMAGE_EDIT", "DEVICE", Map.of(), List.of())), "编辑照片");
+        assertFalse(validator.validate(p).valid());
+    }
+
+    @Test
     @DisplayName("steps 中包含 null 时拒绝而不是抛 NPE")
     void rejectsNullStep() {
         List<PlanDsl.Step> steps = new ArrayList<>();

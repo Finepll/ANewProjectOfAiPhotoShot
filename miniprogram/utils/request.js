@@ -13,9 +13,12 @@
 // 默认：开发者工具走 127.0.0.1，真机/预览走电脑局域网 IP。
 // 换网络时可在控制台执行 wx.setStorageSync('ap_api_base', 'http://你的IP:3000/api') 覆盖。
 const DEVTOOLS_BASE = 'http://127.0.0.1:3000/api'
-const LAN_BASE = 'http://10.252.6.125:3000/api'
-const LEGACY_LAN_BASE = 'http://172.20.10.3:3000/api'
+const LAN_BASE = 'http://192.168.9.105:3000/api'
+const LEGACY_LAN_BASES = ['http://172.20.10.3:3000/api', 'http://10.252.6.125:3000/api']
 const API_BASE_KEY = 'ap_api_base'
+const API_BASE_VERSION_KEY = 'ap_api_base_version'
+const API_BASE_VERSION = '2026-12-23-1'
+const tokenUtil = require('./token')
 
 function normalizeBase(url) {
   return String(url || '').trim().replace(/\/+$/, '')
@@ -23,8 +26,13 @@ function normalizeBase(url) {
 
 function resolveBaseUrl() {
   try {
-    const saved = wx.getStorageSync(API_BASE_KEY)
-    if (saved && normalizeBase(saved) !== LEGACY_LAN_BASE) return normalizeBase(saved)
+    if (wx.getStorageSync(API_BASE_VERSION_KEY) !== API_BASE_VERSION) {
+      wx.removeStorageSync(API_BASE_KEY)
+      wx.setStorageSync(API_BASE_VERSION_KEY, API_BASE_VERSION)
+    } else {
+      const saved = wx.getStorageSync(API_BASE_KEY)
+      if (saved && LEGACY_LAN_BASES.indexOf(normalizeBase(saved)) === -1) return normalizeBase(saved)
+    }
   } catch (e) {
     /* 本地存储不可用时使用默认地址 */
   }
@@ -58,7 +66,13 @@ const TOKEN_KEY = 'ap_token'
 
 function getToken() {
   try {
-    return wx.getStorageSync(TOKEN_KEY) || ''
+    const token = wx.getStorageSync(TOKEN_KEY) || ''
+    if (!token) return ''
+    if (!tokenUtil.isUsable(token)) {
+      wx.removeStorageSync(TOKEN_KEY)
+      return ''
+    }
+    return token
   } catch (e) {
     return ''
   }
@@ -229,6 +243,116 @@ function closePaymentOrder(orderNo) {
   return request({ url: '/pay/orders/' + encodeURIComponent(orderNo) + '/close', method: 'POST' })
 }
 
+/* ==================== 云端生成（Qwen-Image-Edit，逐次授权） ==================== */
+
+/** 上传 1 张照片到私有 OSS 并提交云端生成任务；authorized 必须由用户本次确认 */
+function submitCloudTask(options) {
+  return new Promise((resolve, reject) => {
+    const header = {}
+    const token = getToken()
+    if (token) header.Authorization = 'Bearer ' + token
+    wx.uploadFile({
+      url: BASE_URL + '/cloud/tasks',
+      filePath: options.filePath,
+      name: 'file',
+      header: header,
+      timeout: 60000,
+      formData: {
+        capability: options.capability || 'IMAGE_EDIT',
+        prompt: options.prompt || '',
+        paramsJson: options.paramsJson || '{}',
+        authScope: options.authScope || '',
+        authorized: 'true'
+      },
+      success: (res) => {
+        let body = null
+        try {
+          body = JSON.parse(res.data)
+        } catch (e) {
+          body = null
+        }
+        if (res.statusCode === 401) {
+          clearToken()
+          reject(buildError(20001, (body && body.message) || '登录态已失效，请重新登录'))
+          return
+        }
+        if (!body || typeof body.code === 'undefined') {
+          reject(buildError(-1, '服务返回格式异常'))
+          return
+        }
+        if (body.code === 0) {
+          resolve(body.data)
+          return
+        }
+        if (body.code === 20001 || body.code === 20002) clearToken()
+        reject(buildError(body.code, body.message || '云端任务提交失败'))
+      },
+      fail: (err) => {
+        reject(buildError(-1, (err && err.errMsg) || '网络异常，请检查后端是否已启动'))
+      }
+    })
+  })
+}
+
+function getCloudTask(taskNo) {
+  return request({ url: '/cloud/tasks/' + encodeURIComponent(taskNo), method: 'GET', timeout: 15000 })
+}
+
+function downloadCloudResult(taskNo) {
+  return new Promise((resolve, reject) => {
+    if (!taskNo) {
+      reject(buildError(10001, '缺少云端任务号'))
+      return
+    }
+    const token = getToken()
+    if (!token) {
+      reject(buildError(20001, '登录态已失效，请重新登录'))
+      return
+    }
+    wx.downloadFile({
+      url: BASE_URL + '/cloud/tasks/' + encodeURIComponent(taskNo) + '/download',
+      header: { Authorization: 'Bearer ' + token },
+      timeout: 60000,
+      success: (res) => {
+        if (res.statusCode === 200 && res.tempFilePath) {
+          resolve(res.tempFilePath)
+          return
+        }
+        if (res.statusCode === 401) {
+          clearToken()
+          reject(buildError(20001, '登录态已失效，请重新登录'))
+          return
+        }
+        if (res.statusCode === 404 || res.statusCode === 410) {
+          reject(buildError(50005, '结果已过期或已被清理'))
+          return
+        }
+        reject(buildError(-1, '下载失败（HTTP ' + res.statusCode + '）'))
+      },
+      fail: (err) => {
+        const message = String((err && err.errMsg) || '')
+        if (/url not in domain list/i.test(message)) {
+          reject(buildError(-1, '后端域名未放行，请检查不校验合法域名设置'))
+          return
+        }
+        if (/timeout/i.test(message)) {
+          reject(buildError(-1, '下载超时，请稍后重试'))
+          return
+        }
+        reject(buildError(-1, message || '下载失败，请稍后重试'))
+      }
+    })
+  })
+}
+
+function listCloudTasks(limit) {
+  return request({ url: '/cloud/tasks', method: 'GET', data: { limit: limit || 20 }, timeout: 15000 })
+}
+
+function cancelCloudTask(taskNo) {
+  return request({ url: '/cloud/tasks/' + encodeURIComponent(taskNo) + '/cancel', method: 'POST', timeout: 15000 })
+}
+
 module.exports = {
   BASE_URL,
   getApiBase,
@@ -255,5 +379,10 @@ module.exports = {
   queryPaymentOrder,
   listPaymentOrders,
   closePaymentOrder,
+  submitCloudTask,
+  getCloudTask,
+  downloadCloudResult,
+  listCloudTasks,
+  cancelCloudTask,
   logout
 }

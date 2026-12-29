@@ -56,17 +56,119 @@ function drawBackground(ctx, width, height, bg, image) {
   ctx.fillRect(0, 0, width, height)
 }
 
-/** 背景虚化/调焦（F-STU-04）：叠层近似，blurRadius 0~10 */
-function drawBackgroundBlur(ctx, width, height, bg, blurRadius) {
-  if (!blurRadius) return
-  ctx.save()
-  ctx.globalAlpha = Math.min(0.5, blurRadius / 22)
-  for (let i = 1; i <= 3; i += 1) {
-    const offset = (blurRadius * i) / 6
-    ctx.drawImage(ctx.canvas, -offset, -offset, width + offset * 2, height + offset * 2)
+const blurCaches = typeof WeakMap === 'function' ? new WeakMap() : null
+const BLUR_MAX_SIDE = 160
+
+function createGaussianKernel(sigma) {
+  const safeSigma = Math.max(0.1, sigma)
+  const radius = Math.max(1, Math.ceil(safeSigma * 3))
+  const kernel = new Float32Array(radius * 2 + 1)
+  let total = 0
+  for (let i = -radius; i <= radius; i += 1) {
+    const weight = Math.exp(-(i * i) / (2 * safeSigma * safeSigma))
+    kernel[i + radius] = weight
+    total += weight
   }
-  ctx.restore()
-  ctx.globalAlpha = 1
+  for (let i = 0; i < kernel.length; i += 1) kernel[i] /= total
+  return { kernel, radius }
+}
+
+function gaussianBlurImageData(imageData, width, height, sigma) {
+  const source = imageData.data
+  const horizontal = new Float32Array(source.length)
+  const output = new Uint8ClampedArray(source.length)
+  const kernelInfo = createGaussianKernel(sigma)
+  const kernel = kernelInfo.kernel
+  const radius = kernelInfo.radius
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let red = 0
+      let green = 0
+      let blue = 0
+      let alpha = 0
+      for (let k = -radius; k <= radius; k += 1) {
+        const sampleX = Math.min(width - 1, Math.max(0, x + k))
+        const sourceIndex = (y * width + sampleX) * 4
+        const weight = kernel[k + radius]
+        red += source[sourceIndex] * weight
+        green += source[sourceIndex + 1] * weight
+        blue += source[sourceIndex + 2] * weight
+        alpha += source[sourceIndex + 3] * weight
+      }
+      const targetIndex = (y * width + x) * 4
+      horizontal[targetIndex] = red
+      horizontal[targetIndex + 1] = green
+      horizontal[targetIndex + 2] = blue
+      horizontal[targetIndex + 3] = alpha
+    }
+  }
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let red = 0
+      let green = 0
+      let blue = 0
+      let alpha = 0
+      for (let k = -radius; k <= radius; k += 1) {
+        const sampleY = Math.min(height - 1, Math.max(0, y + k))
+        const sourceIndex = (sampleY * width + x) * 4
+        const weight = kernel[k + radius]
+        red += horizontal[sourceIndex] * weight
+        green += horizontal[sourceIndex + 1] * weight
+        blue += horizontal[sourceIndex + 2] * weight
+        alpha += horizontal[sourceIndex + 3] * weight
+      }
+      const targetIndex = (y * width + x) * 4
+      output[targetIndex] = red
+      output[targetIndex + 1] = green
+      output[targetIndex + 2] = blue
+      output[targetIndex + 3] = alpha
+    }
+  }
+  imageData.data.set(output)
+}
+
+/** 背景虚化/调焦（F-STU-04）：仅模糊背景层，透明人像层随后以原始 alpha 清晰叠加 */
+function drawBackgroundBlur(ctx, canvas, width, height, bg, image, blurRadius) {
+  const strength = Number(blurRadius) || 0
+  if (strength <= 0 || !bg || bg.type !== 'image' || !image || !canvas) return
+  if (typeof wx === 'undefined' || typeof wx.createOffscreenCanvas !== 'function') return
+
+  const key = [
+    Math.round(width),
+    Math.round(height),
+    strength.toFixed(2),
+    bg.src || ''
+  ].join('|')
+  const cached = blurCaches ? blurCaches.get(canvas) : null
+  if (cached && cached.key === key && cached.image === image) {
+    ctx.drawImage(cached.offscreen, 0, 0, width, height)
+    return
+  }
+
+  const scale = Math.min(1, BLUR_MAX_SIDE / Math.max(width, height))
+  const offWidth = Math.max(1, Math.round(width * scale))
+  const offHeight = Math.max(1, Math.round(height * scale))
+  try {
+    const offscreen = wx.createOffscreenCanvas({ type: '2d', width: offWidth, height: offHeight })
+    const offCtx = offscreen && offscreen.getContext('2d')
+    if (!offCtx || typeof offCtx.getImageData !== 'function' || typeof offCtx.putImageData !== 'function') {
+      return
+    }
+    offCtx.imageSmoothingEnabled = true
+    offCtx.drawImage(canvas, 0, 0, offWidth, offHeight)
+    const frame = offCtx.getImageData(0, 0, offWidth, offHeight)
+    gaussianBlurImageData(frame, offWidth, offHeight, Math.max(0.35, Math.min(strength, 10) * 0.8))
+    offCtx.putImageData(frame, 0, 0)
+    ctx.save()
+    ctx.imageSmoothingEnabled = true
+    ctx.drawImage(offscreen, 0, 0, width, height)
+    ctx.restore()
+    if (blurCaches) blurCaches.set(canvas, { key, image, offscreen })
+  } catch (e) {
+    /* 低版本基础库不支持离屏像素处理时保留清晰背景，不再使用假叠层 */
+  }
 }
 
 /** 人像层：缩放 + 位移 + 羽化遮罩（F-STU-03 人像层变换） */
@@ -173,7 +275,7 @@ function computeCrop(imageWidth, imageHeight, targetRatio, zoom, headOffset) {
     cropH = imageHeight
     cropW = imageHeight * safeRatio
   }
-  const z = zoom || 1
+  const z = Math.max(1, Number(zoom) || 1)
   cropW /= z
   cropH /= z
   const sx = Math.max(0, Math.min(imageWidth - cropW, (imageWidth - cropW) / 2))
@@ -187,7 +289,9 @@ function compose(canvas, ctx, width, height, payload) {
   const data = payload || {}
   ctx.clearRect(0, 0, width, height)
   drawBackground(ctx, width, height, data.background, data.backgroundImage)
-  if (data.blur) drawBackgroundBlur(ctx, width, height, data.background, data.blur)
+  if (data.blur) {
+    drawBackgroundBlur(ctx, canvas, width, height, data.background, data.backgroundImage, data.blur)
+  }
   if (data.image) {
     drawPerson(ctx, canvas, data.image, width, height, {
       zoom: data.zoom,

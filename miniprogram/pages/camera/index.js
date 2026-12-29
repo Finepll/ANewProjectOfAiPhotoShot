@@ -1,5 +1,16 @@
 const app = getApp()
 const mock = require('../../utils/mock')
+const quality = require('../../utils/quality')
+
+function readImageInfo(path) {
+  return new Promise((resolve) => {
+    wx.getImageInfo({
+      src: path,
+      success: (info) => resolve({ width: info.width, height: info.height, type: info.type }),
+      fail: () => resolve(null)
+    })
+  })
+}
 
 Page({
   data: {
@@ -19,6 +30,7 @@ Page({
     checkPass: false,
     checkScore: 0,
     checkingIndex: 0,
+    qualityError: '',
     showSheet: false,
     shotPath: '',
     shotFrom: 'camera'
@@ -26,6 +38,7 @@ Page({
 
   onLoad() {
     this.cameraContext = wx.createCameraContext()
+    this.qualitySeq = 0
   },
 
   onShow() {
@@ -41,6 +54,7 @@ Page({
   },
 
   onUnload() {
+    this.qualitySeq = (this.qualitySeq || 0) + 1
     this.stopTimers()
     this.stopFrameDetect()
   },
@@ -152,60 +166,136 @@ Page({
     })
   },
 
-  /* ---------------- F-CAP-03 端侧质检与重拍引导 ---------------- */
+  /* ---------------- F-CAP-03 照片质检与重拍引导 ---------------- */
   runQuality(path) {
+    if (!path) return
+    const seq = (this.qualitySeq || 0) + 1
+    this.qualitySeq = seq
     // 先释放相机原生层，否则会盖住质检弹层
     this.stopFrameDetect()
     this.setTabBarHidden(true)
-    const checks = mock.QUALITY_CHECKS.map((item) => ({ key: item.key, name: item.name, desc: item.desc, state: 'wait' }))
-    this.setData({ showSheet: true, checking: true, checkList: checks, checkingIndex: 0, checkScore: 0, checkPass: false })
-
-    const finish = (pass, list, score) => {
-      this.setData({ checking: false, checkList: list, checkPass: pass, checkScore: score })
-    }
-
-    // 逐项“端侧检测”动效
-    checks.forEach((item, index) => {
-      setTimeout(() => {
-        const next = this.data.checkList.slice()
-        let pass = true
-        let hint = item.desc
-        if (item.key === 'size') {
-          pass = !!(this.imageInfo && Math.max(this.imageInfo.width, this.imageInfo.height) >= 600)
-          hint = this.imageInfo ? `${this.imageInfo.width}×${this.imageInfo.height}` : '读取中'
-        }
-        if (item.key === 'light') {
-          pass = this.data.brightness === 0 || (this.data.brightness >= 60 && this.data.brightness <= 210)
-          hint = this.data.brightness ? `亮度 ${this.data.brightness}` : '环境光正常'
-        }
-        if (item.key === 'face' || item.key === 'multi') {
-          // 演示：真实环境由端侧人脸检测 SDK 输出（见功能报告 1.5）
-          pass = true
-          hint = this.data.shotFrom === 'album' ? '模拟检测通过（未接入 SDK）' : '模拟检测通过'
-        }
-        next[index] = Object.assign({}, item, { state: pass ? 'pass' : 'fail', hint })
-        const passed = next.filter((n) => n.state === 'pass').length
-        this.setData({ checkList: next, checkingIndex: index + 1, checkScore: Math.round((passed / next.length) * 100) })
-      }, 420 * (index + 1))
+    const checks = mock.QUALITY_CHECKS.map((item) => ({
+      key: item.key,
+      name: item.name,
+      desc: item.desc,
+      state: 'wait',
+      hint: ''
+    }))
+    this.setData({
+      showSheet: true,
+      checking: true,
+      checkList: checks,
+      checkingIndex: 0,
+      checkScore: 0,
+      checkPass: false,
+      qualityError: '',
+      shotPath: path
     })
 
-    wx.getImageInfo({
-      src: path,
-      success: (info) => {
-        this.imageInfo = { width: info.width, height: info.height, type: info.type }
-      },
-      fail: () => {}
-    })
+    Promise.all([quality.requestQuality(path), readImageInfo(path)])
+      .then(([result, info]) => {
+        if (seq !== this.qualitySeq) return
+        this.applyQualityResult(result, info)
+      })
+      .catch((err) => {
+        if (seq !== this.qualitySeq) return
+        this.failQuality(err)
+      })
+  },
 
-    setTimeout(() => {
-      const list = this.data.checkList
-      const passed = list.filter((n) => n.state !== 'fail').length
-      finish(passed >= 3, list, Math.round((passed / list.length) * 100))
-    }, 420 * (checks.length + 1))
+  applyQualityResult(result, info) {
+    const width = (info && info.width) || result.width || 0
+    const height = (info && info.height) || result.height || 0
+    const longSide = Math.max(width, height)
+    const widthText = width && height ? `${width}×${height}` : '未能读取尺寸'
+    const exposureText =
+      result.exposure === 'normal'
+        ? '曝光正常'
+        : result.exposure === 'bright'
+          ? '画面过曝，避免直射强光'
+          : '画面偏暗，请面向光源'
+    const sharpnessText =
+      result.sharpness === 'clear'
+        ? '画面清晰'
+        : result.sharpness === 'slightly_blurry'
+          ? '轻微模糊，建议稳住手机重拍'
+          : '画面模糊，请重新对焦'
+    const faceCount = Math.max(0, Number(result.faceCount) || 0)
+
+    const list = (this.data.checkList || []).map((item) => {
+      let pass = true
+      let hint = item.desc
+      if (item.key === 'size') {
+        pass = longSide >= 600
+        hint = widthText
+      } else if (item.key === 'exposure') {
+        pass = result.exposure === 'normal'
+        hint = `${exposureText} · 亮度 ${Math.round(Number(result.brightness) || 0)}`
+      } else if (item.key === 'sharpness') {
+        pass = result.sharpness === 'clear'
+        hint = `${sharpnessText} · 清晰度 ${Math.round(Number(result.blurScore) || 0)}`
+      } else if (item.key === 'face') {
+        pass = faceCount >= 1
+        hint = faceCount > 0 ? `检测到 ${faceCount} 张人脸` : '未检测到人脸，请正对镜头'
+      } else if (item.key === 'front') {
+        pass = result.frontal !== false
+        hint = pass
+          ? `正对镜头（偏转 ${Math.round((result.yaw || 0) * 100)}%）`
+          : `检测到侧脸或歪头（偏转 ${Math.round((result.yaw || 0) * 100)}%，倾斜 ${Math.round(result.roll || 0)}°），请正对镜头`
+      } else if (item.key === 'multi') {
+        pass = faceCount === 1
+        hint =
+          faceCount > 1
+            ? `检测到 ${faceCount} 张人脸，请只保留 1 人`
+            : faceCount === 0
+              ? '未检测到人脸'
+              : '画面中仅 1 张人脸'
+      }
+      return Object.assign({}, item, {
+        state: pass ? 'pass' : 'fail',
+        hint
+      })
+    })
+    const passedCount = list.filter((item) => item.state === 'pass').length
+    const allPass = passedCount === list.length && !!result.passed
+    this.setData({
+      checking: false,
+      checkList: list,
+      checkPass: allPass,
+      checkScore: Math.round((passedCount / list.length) * 100),
+      qualityError: ''
+    })
+  },
+
+  failQuality(error) {
+    const message = quality.describeError(error)
+    const list = (this.data.checkList || []).map((item) =>
+      Object.assign({}, item, { state: 'error', hint: '未检测' })
+    )
+    this.setData({
+      checking: false,
+      checkList: list,
+      checkPass: false,
+      checkScore: 0,
+      qualityError: message
+    })
+  },
+
+  retryQuality() {
+    if (this.data.checking) return
+    const path = this.data.shotPath
+    if (path) this.runQuality(path)
   },
 
   retake() {
-    this.setData({ showSheet: false, shotPath: '', cameraReady: false })
+    this.qualitySeq = (this.qualitySeq || 0) + 1
+    this.setData({
+      showSheet: false,
+      shotPath: '',
+      cameraReady: false,
+      checking: false,
+      qualityError: ''
+    })
     this.setTabBarHidden(false)
   },
 
@@ -220,6 +310,10 @@ Page({
 
   /** 使用这张：按用户当前意图分流 */
   usePhoto() {
+    if (this.data.checking) {
+      wx.showToast({ title: '质检还没完成', icon: 'none' })
+      return
+    }
     const path = this.data.shotPath
     app.globalData.sourcePhoto = path
     app.globalData.sourceFrom = this.data.shotFrom

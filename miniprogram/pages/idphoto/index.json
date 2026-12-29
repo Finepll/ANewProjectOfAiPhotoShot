@@ -1,4 +1,5 @@
 {
   "navigationBarTitleText": "证件照工作台",
+  "disableScroll": true,
   "usingComponents": {}
 }

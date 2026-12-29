@@ -11,3 +11,9 @@ target/
 
 # Node
 node_modules/
+
+# Local backup / scratch
+frontend.bak-*/
+
+# Local design source files
+design-assets/

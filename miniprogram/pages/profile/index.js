@@ -134,8 +134,8 @@ Page({
     this.pushPrivacy({ cloudAllowed: e.detail.value ? 1 : 0 })
     if (e.detail.value) {
       wx.showModal({
-        title: '云增强授权说明',
-        content: '授权后每次云增强仍会逐次确认：本次将上行 1 张图片、仅用于本次生成、结果回传后立即删除。你可随时在此撤回。',
+        title: '云端生成授权说明',
+        content: '开启后每次云端生成仍会单独确认：上传 1 张图片并交给 Qwen-Image-Edit 处理；任务结束后立即删除原图，生成结果存私有 OSS 保留 30 天后自动清理。你可随时在此撤回。',
         showCancel: false
       })
     }

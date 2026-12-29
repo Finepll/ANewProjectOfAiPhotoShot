@@ -119,9 +119,20 @@ Page({
   },
 
   markSaved() {
-    const record = this.data.record
-    if (!record || !record.id || record.demo) return
-    store.updateWork(record.id, { savedToAlbum: true, dest: 'album', destText: '已保存到相册' })
+    const current = this.data.record || {}
+    const next = Object.assign({}, current, {
+      id: current.id || store.createWorkId(),
+      title: current.title || this.data.title || 'AI 照相馆导出',
+      type: current.type || 'studio',
+      layout: current.layout || current.title || this.data.title || '',
+      createdAt: current.createdAt || new Date().toLocaleString('zh-CN'),
+      savedToAlbum: true,
+      dest: 'album',
+      destText: '已保存到相册'
+    })
+    delete next.tempFilePath
+    store.addWork(next)
+    this.setData({ record: next })
   },
 
   keepSandbox() {
@@ -131,13 +142,18 @@ Page({
     }
     const record = this.data.record
     const next = Object.assign({}, record, {
-      id: record.id || 'WK-' + Date.now(),
-      savedToAlbum: false,
+      id: record.id || store.createWorkId(),
+      title: record.title || this.data.title || 'AI 照相馆导出',
+      type: record.type || 'studio',
+      createdAt: record.createdAt || new Date().toLocaleString('zh-CN'),
+      savedToAlbum: !!record.savedToAlbum,
       dest: 'sandbox',
       destText: '临时暂存（24 小时）',
-      layout: record.layout || record.title
+      layout: record.layout || record.title || this.data.title || ''
     })
+    delete next.tempFilePath
     store.addWork(next)
+    this.setData({ record: next })
     wx.showToast({ title: '已临时暂存 24 小时', icon: 'success' })
   },
 
@@ -193,12 +209,14 @@ Page({
       return
     }
     this.setData({ generating: true, showBatch: false, batchResults: [] })
+    this.batchRecordId = ''
     this.renderQueue(checked, 0, [])
   },
 
   renderQueue(items, index, results) {
     if (index >= items.length) {
       const list = results.map((item) => Object.assign({}, item))
+      if (list.length) this.recordBatchDelivery(list)
       this.setData({ generating: false, batchResults: list })
       wx.showToast({ title: `已生成 ${list.length} 份`, icon: 'none' })
       return
@@ -214,6 +232,24 @@ Page({
         wx.showToast({ title: `${item.name} 生成失败`, icon: 'none' })
         this.renderQueue(items, index + 1, results)
       })
+  },
+
+  recordBatchDelivery(list) {
+    const base = this.data.record || {}
+    const record = {
+      id: store.createWorkId(),
+      title: `${this.data.title || base.title || 'AI 照相馆'} · 多份交付`,
+      type: base.type || 'studio',
+      layout: list.map((item) => item.name).join(' / '),
+      dest: 'session',
+      destText: '仅本次查看',
+      savedToAlbum: false,
+      source: base.source || '端侧生成',
+      createdAt: new Date().toLocaleString('zh-CN'),
+      count: list.length
+    }
+    store.addWork(record)
+    this.batchRecordId = record.id
   },
 
   renderOne(item) {
@@ -361,6 +397,10 @@ Page({
     let index = 0
     const next = () => {
       if (index >= list.length) {
+        if (this.batchRecordId) {
+          store.updateWork(this.batchRecordId, { savedToAlbum: true, dest: 'album', destText: '已保存到相册' })
+          this.batchRecordId = ''
+        }
         this.setData({ saving: false })
         wx.showToast({ title: '已全部保存到相册', icon: 'success' })
         return

@@ -3,8 +3,8 @@
   <view class="card head">
     <view class="between">
       <view>
-        <view class="title">导出记录</view>
-        <view class="tiny">只记元信息 · 不留图片副本</view>
+        <view class="title">作品与导出记录</view>
+        <view class="tiny">本机导出不留副本 · 云端结果保留 30 天</view>
       </view>
       <view class="freq">
         <view class="freq__num">{{freqLeft}}</view>
@@ -12,8 +12,8 @@
       </view>
     </view>
     <view class="notice" style="margin-top: 18rpx">
-      <text>F-OUT-01</text>
-      <text class="grow">产品不建立长期作品库：记录里没有图片、缩略图或人脸数据，只有时间、版式、去向与是否已存入相册。</text>
+      <text>留存说明</text>
+      <text class="grow">导出记录只保存元信息，不含图片或人脸数据；云端生成结果另存私有 OSS，30 天后自动删除，原图在任务结束时立即删除。</text>
     </view>
   </view>
 
@@ -21,6 +21,7 @@
   <view class="segs">
     <view class="seg {{tab === 'records' ? 'seg--on' : ''}}" data-tab="records" bindtap="switchTab">导出记录 {{records.length}}</view>
     <view class="seg {{tab === 'sandbox' ? 'seg--on' : ''}}" data-tab="sandbox" bindtap="switchTab">临时暂存</view>
+    <view class="seg {{tab === 'cloud' ? 'seg--on' : ''}}" data-tab="cloud" bindtap="switchTab">云端生成 {{cloudTasks.length}}</view>
   </view>
 
   <!-- 导出记录 -->
@@ -35,7 +36,6 @@
           <view class="tiny ellipsis">{{item.layout || item.spec || ''}} · {{item.createdAt}}</view>
           <view class="rec__tags">
             <text class="tag {{item.savedToAlbum ? 'tag--ink' : 'tag--tan'}}">{{item.destText || item.source}}</text>
-            <text class="tag" wx:if="{{item.demo}}">演示记录</text>
           </view>
         </view>
         <text class="rec__del" data-id="{{item.id}}" catchtap="removeRecord">删除</text>
@@ -52,7 +52,7 @@
   </block>
 
   <!-- 临时暂存 / 沙盒 -->
-  <block wx:else>
+  <block wx:elif="{{tab === 'sandbox'}}">
     <view class="card">
       <view class="between">
         <view class="title">沙盒工作区</view>
@@ -105,6 +105,33 @@
     </view>
   </block>
 
+  <!-- 云端生成记录：私有 OSS 结果 30 天内可查看 -->
+  <block wx:if="{{tab === 'cloud'}}">
+    <view class="card card--tight" wx:if="{{cloudTasks.length}}">
+      <view class="cell" wx:for="{{cloudTasks}}" wx:key="taskNo" data-no="{{item.taskNo}}" bindtap="openCloudTask">
+        <view class="rec">
+          <text class="rec__text">{{item.capabilityLabel}}</text>
+        </view>
+        <view class="grow">
+          <view class="rec__title ellipsis">{{item.taskNo}}</view>
+          <view class="tiny ellipsis">{{item.createdAtText}} · {{item.statusText}}</view>
+          <view class="rec__tags">
+            <text class="tag {{item.statusClass}}">{{item.badge}}</text>
+            <text class="tag tag--tan" wx:if="{{item.status === 2 && item.resultAvailable}}">30 天内可查看</text>
+          </view>
+        </view>
+      </view>
+    </view>
+    <view class="card empty" wx:elif="{{cloudLoading}}">
+      <text>正在读取云端生成记录…</text>
+    </view>
+    <view class="card empty" wx:else>
+      <view class="empty__ring">◇</view>
+      <text>还没有云端生成记录</text>
+      <text class="tiny">在编辑器“AI 一句话编排”中勾选授权并提交后，任务与结果会出现在这里；原图任务结束即删，结果保留 30 天。</text>
+    </view>
+  </block>
+
   <!-- 记录详情 -->
   <view class="mask" wx:if="{{showDetail}}" bindtap="closeDetail">
     <view class="sheet" catchtap="noop">
@@ -125,5 +152,21 @@
         <view class="btn btn--primary" bindtap="goCameraAgain">重拍一张</view>
       </view>
     </view>
+  </view>
+</view>
+
+<!-- 云端生成详情 -->
+<view class="mask" wx:if="{{showCloudDetail}}" bindtap="closeCloudDetail">
+  <view class="sheet" catchtap="noop">
+    <view class="sheet__title">云端生成结果</view>
+    <view class="meta" wx:if="{{cloudDetail}}">
+      <view class="meta__row"><text class="meta__k">任务号</text><text class="grow">{{cloudDetail.taskNo}}</text></view>
+      <view class="meta__row"><text class="meta__k">状态</text><text class="grow">{{cloudDetail.statusText}}</text></view>
+      <view class="meta__row" wx:if="{{cloudDetail.errorMessage}}"><text class="meta__k">原因</text><text class="grow">{{cloudDetail.errorMessage}}</text></view>
+      <view class="meta__row" wx:if="{{cloudDetail.resultExpiresAt}}"><text class="meta__k">保留至</text><text class="grow">{{cloudDetail.resultExpiresAt}}</text></view>
+    </view>
+    <image wx:if="{{cloudDetail.resultUrl}}" class="cloud-img" src="{{cloudDetail.resultUrl}}" mode="aspectFit" />
+    <view class="btn btn--primary btn--block" wx:if="{{cloudDetail.resultUrl}}" bindtap="saveCloudTaskResult">保存到相册</view>
+    <view class="btn btn--ghost btn--block" style="margin-top: 12rpx" bindtap="closeCloudDetail">关闭</view>
   </view>
 </view>

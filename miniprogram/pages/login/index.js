@@ -107,7 +107,16 @@ Page({
       })
       .catch((err) => {
         this.setData({ sending: false })
-        wx.showToast({ title: (err && err.message) || '验证码发送失败', icon: 'none' })
+        const message = (err && err.message) || '验证码发送失败'
+        if (err && err.code === -1 && /timeout|超时/i.test(message)) {
+          wx.showModal({
+            title: '无法连接后端',
+            content: '当前地址：' + api.getApiBase() + '\n请确认手机和电脑在同一局域网，且手机浏览器能打开该地址的 /api/health；校园网若隔离设备，请改用手机热点。',
+            showCancel: false
+          })
+          return
+        }
+        wx.showToast({ title: message, icon: 'none' })
       })
   },
 

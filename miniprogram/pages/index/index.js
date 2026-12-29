@@ -15,7 +15,7 @@ Page({
     guides: mock.CAPTURE_GUIDES,
     materialsOffline: false,
     guideIndex: 0,
-    photoPrompt: { show: false, templateId: '', title: '', content: '' }
+    photoPrompt: { show: false, target: '', templateId: '', specId: '', title: '', content: '' }
   },
 
   onShow() {
@@ -92,6 +92,22 @@ Page({
 
   goIdPhoto() {
     if (!app.ensureAgreement()) return
+    const spec = mock.ID_SPECS.find((item) => item.id === mock.SPEC_RECOMMEND['简历']) || mock.ID_SPECS[0]
+    app.globalData.activeSpec = spec
+    app.globalData.activeTemplate = null
+    if (!app.globalData.sourcePhoto) {
+      this.setData({
+        photoPrompt: {
+          show: true,
+          target: 'spec',
+          templateId: '',
+          specId: spec.id,
+          title: `已选择「${spec.name}」`,
+          content: '证件照需要一张正面人像：可以直接拍摄，也可以从相册导入。'
+        }
+      })
+      return
+    }
     wx.navigateTo({ url: '/pages/idphoto/index' })
   },
 
@@ -117,11 +133,14 @@ Page({
     const id = e.currentTarget.dataset.id
     const template = this.data.templates.find((item) => item.id === id)
     app.globalData.activeTemplate = template
+    app.globalData.activeSpec = null
     if (!app.globalData.sourcePhoto) {
       this.setData({
         photoPrompt: {
           show: true,
+          target: 'studio',
           templateId: template.id,
+          specId: '',
           title: `已选择「${template.name}」`,
           content: '还需要一张人像照：可以直接拍摄，也可以从相册导入。'
         }
@@ -135,8 +154,10 @@ Page({
 
   /** 点击提示框外的空白区域：退回上一步，取消本次模板选择 */
   closePhotoPrompt() {
-    this.setData({ photoPrompt: { show: false, templateId: '', title: '', content: '' } })
-    app.globalData.activeTemplate = null
+    const target = this.data.photoPrompt.target
+    if (target === 'spec') app.globalData.activeSpec = null
+    else app.globalData.activeTemplate = null
+    this.setData({ photoPrompt: { show: false, target: '', templateId: '', specId: '', title: '', content: '' } })
   },
 
   promptCamera() {
@@ -145,7 +166,7 @@ Page({
   },
 
   promptAlbum() {
-    const templateId = this.data.photoPrompt.templateId
+    const prompt = this.data.photoPrompt
     this.setData({ 'photoPrompt.show': false })
     wx.chooseMedia({
       count: 1,
@@ -156,10 +177,15 @@ Page({
         app.globalData.sourcePhoto = file.tempFilePath
         app.globalData.sourceFrom = 'album'
         app.globalData.sourceMeta = { width: file.width, height: file.height, size: file.size }
-        wx.navigateTo({ url: `/pages/editor/index?templateId=${templateId}` })
+        if (prompt.target === 'spec') {
+          wx.navigateTo({ url: '/pages/idphoto/index' })
+        } else {
+          wx.navigateTo({ url: `/pages/editor/index?templateId=${prompt.templateId}` })
+        }
       },
       fail: () => {
-        app.globalData.activeTemplate = null
+        if (prompt.target === 'spec') app.globalData.activeSpec = null
+        else app.globalData.activeTemplate = null
       }
     })
   },

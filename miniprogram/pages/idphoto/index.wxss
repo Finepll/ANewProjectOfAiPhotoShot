@@ -1,11 +1,35 @@
 .id {
-  padding-bottom: calc(180rpx + env(safe-area-inset-bottom));
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  background: var(--c-cream);
+}
+
+.id-stage {
+  flex: none;
+  padding: 16rpx 28rpx 0;
+  background: var(--c-cream);
+  position: relative;
+  z-index: 20;
+}
+
+.id-scroll {
+  flex: 1;
+  height: 0;
+  min-height: 0;
+}
+
+.id-scroll__inner {
+  padding: 20rpx 28rpx 28rpx;
 }
 
 /* ---------------- 预览 ---------------- */
 .stage-wrap {
   position: relative;
-  margin-top: 8rpx;
+  margin: 0 auto;
   border-radius: 0;
   overflow: hidden;
   background: var(--c-blue-soft);
@@ -14,7 +38,7 @@
 
 .stage {
   width: 100%;
-  height: 720rpx;
+  height: 100%;
   display: block;
 }
 
@@ -28,6 +52,85 @@
   position: absolute;
   right: 20rpx;
   top: 20rpx;
+}
+
+.stage__pose {
+  position: absolute;
+  left: 20rpx;
+  bottom: 20rpx;
+  padding: 8rpx 16rpx;
+  background: var(--c-ink);
+  color: var(--c-cream);
+  font-size: 22rpx;
+}
+
+.pose-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24rpx;
+  background: rgba(252, 247, 223, 0.93);
+}
+
+.pose-box {
+  width: 100%;
+  max-width: 560rpx;
+  padding: 32rpx 20rpx;
+  background: var(--c-cream);
+  border: 2rpx solid var(--c-line);
+  text-align: center;
+}
+
+.pose-spinner {
+  width: 56rpx;
+  height: 56rpx;
+  margin: 0 auto 22rpx;
+  border: 6rpx solid rgba(62, 54, 48, 0.16);
+  border-top-color: var(--c-ink);
+  animation: pose-spin 0.9s linear infinite;
+}
+
+@keyframes pose-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.pose-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--c-ink);
+}
+
+.pose-detail {
+  margin-top: 14rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: var(--c-ink-2);
+}
+
+.pose-error {
+  margin-top: 14rpx;
+  padding: 16rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: var(--c-ink);
+  background: rgba(223, 177, 153, 0.28);
+}
+
+.pose-actions {
+  margin-top: 26rpx;
+  display: flex;
+  justify-content: center;
+  gap: 12rpx;
+}
+
+.pose-actions .btn {
+  padding: 0 18rpx;
+  font-size: 24rpx;
 }
 
 .stage__loading {
@@ -210,11 +313,9 @@
 
 /* ---------------- 底部操作栏 ---------------- */
 .bar-fixed {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 70;
+  flex: none;
+  position: relative;
+  z-index: 20;
   display: flex;
   gap: 18rpx;
   padding: 20rpx 28rpx calc(20rpx + env(safe-area-inset-bottom));

@@ -93,9 +93,21 @@ public abstract class ApiTestBase {
 
     protected ApiResponse postMultipart(String path, String token, String fieldName, String filename,
                                         String contentType, byte[] content) {
+        return postMultipart(path, token, java.util.Map.of(), fieldName, filename, contentType, content);
+    }
+
+    protected ApiResponse postMultipart(String path, String token, java.util.Map<String, String> fields,
+                                        String fieldName, String filename, String contentType, byte[] content) {
         try {
             String boundary = "----PhotoshotTest" + UUID.randomUUID().toString().replace("-", "");
             ByteArrayOutputStream body = new ByteArrayOutputStream();
+            for (java.util.Map.Entry<String, String> entry : fields.entrySet()) {
+                body.writeBytes(("--" + boundary + "\r\n").getBytes(StandardCharsets.US_ASCII));
+                body.writeBytes(("Content-Disposition: form-data; name=\"" + entry.getKey() + "\"\r\n\r\n")
+                        .getBytes(StandardCharsets.UTF_8));
+                body.writeBytes((entry.getValue() == null ? "" : entry.getValue()).getBytes(StandardCharsets.UTF_8));
+                body.writeBytes("\r\n".getBytes(StandardCharsets.US_ASCII));
+            }
             body.writeBytes(("--" + boundary + "\r\n").getBytes(StandardCharsets.US_ASCII));
             body.writeBytes(("Content-Disposition: form-data; name=\"" + fieldName
                     + "\"; filename=\"" + filename + "\"\r\n").getBytes(StandardCharsets.UTF_8));
